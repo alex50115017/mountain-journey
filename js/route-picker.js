@@ -1,7 +1,7 @@
 
 /* =========================================
    山中旅人 Mountain Journey
-   統一山岳與路線搜尋 V2.0
+   即時關鍵字搜尋 V3.0
 ========================================= */
 
 import {
@@ -34,6 +34,10 @@ export function renderRoutePicker(
 
     const selected = new Map();
 
+    let routeLimit = 10;
+    let peakLimit = 10;
+    let expandedRoute = null;
+
     for (const name of initialPeaks) {
 
         const peak = getPeakByName(name);
@@ -42,6 +46,8 @@ export function renderRoutePicker(
             selected.set(peak.id, peak.name);
         }
     }
+
+    /* 基礎工具 */
 
     const el = (tag, text, parent) => {
 
@@ -89,11 +95,9 @@ export function renderRoutePicker(
 
     el(
         'h2',
-        '搜尋百岳與登山路線',
+        '搜尋登山路線',
         target
     );
-
-    const status = el('p', '', target);
 
     /* 路線資料庫管理 */
 
@@ -103,11 +107,15 @@ export function renderRoutePicker(
         target
     );
 
-    database.className = 'content-card';
-
-    el(
+    const summary = el(
         'summary',
         '路線資料庫管理',
+        database
+    );
+
+    const status = el(
+        'p',
+        '',
         database
     );
 
@@ -128,11 +136,11 @@ export function renderRoutePicker(
 
     el(
         'p',
-        '匯入資料僅儲存在目前瀏覽器，重新匯入將取代原有路線資料。',
+        '路線資料儲存在目前瀏覽器，重新匯入將取代原有資料。',
         database
     );
 
-    /* 統一搜尋欄位 */
+    /* 即時搜尋 */
 
     const searchBox = el(
         'div',
@@ -140,7 +148,7 @@ export function renderRoutePicker(
         target
     );
 
-    searchBox.className = 'content-card';
+    searchBox.style.margin = '16px 0';
 
     const q = el(
         'input',
@@ -151,73 +159,42 @@ export function renderRoutePicker(
     q.type = 'search';
 
     q.placeholder =
-        '搜尋山岳、路線或縱走名稱';
+        '輸入山岳、路線或縱走關鍵字';
+
+    q.style.width = '100%';
+
+    q.autocomplete = 'off';
 
     q.setAttribute(
         'aria-label',
-        '搜尋山岳及登山路線'
+        '搜尋登山路線'
     );
 
     el(
         'p',
-        '例如：屏風山、奇萊南華、武陵四秀、嘉明湖',
+        '輸入部分名稱即可搜尋，例如：奇萊、武陵、屏風。',
         searchBox
     );
-
-    /* 快速搜尋 */
-
-    const quick = el(
-        'div',
-        null,
-        searchBox
-    );
-
-    quick.className = 'form-actions';
-
-    const popular = [
-
-        '奇萊南華',
-        '武陵四秀',
-        '屏風山',
-        '嘉明湖',
-        '南橫三星',
-        '西巒大山',
-        '志佳陽大山',
-        '白姑大山',
-        '畢羊縱走'
-
-    ];
-
-    for (const name of popular) {
-
-        btn(
-            name,
-            quick,
-            () => {
-
-                selected.clear();
-
-                q.value = name;
-
-                refresh();
-            }
-        );
-    }
 
     btn(
-        '清除全部搜尋及選取',
+        '清除搜尋',
         searchBox,
         () => {
 
             q.value = '';
 
-            selected.clear();
+            expandedRoute = null;
+
+            routeLimit = 10;
+            peakLimit = 10;
 
             refresh();
+
+            q.focus();
         }
     );
 
-    /* 已選取百岳 */
+    /* 已選百岳 */
 
     const selection = el(
         'div',
@@ -225,76 +202,37 @@ export function renderRoutePicker(
         target
     );
 
-    selection.className = 'content-card';
-
-    const selectedCount = el(
-        'h3',
-        '',
-        selection
-    );
-
-    const chips = el(
-        'div',
-        null,
-        selection
-    );
-
-    chips.className = 'form-actions';
-
-    btn(
-        '清除已選百岳',
-        selection,
-        () => {
-
-            selected.clear();
-
-            refresh();
-        }
-    );
-
-    btn(
-        '手動新增登山紀錄',
-        selection,
-        () => onManual(
-            [...selected.values()]
-        )
-    );
-
-    /* 路線搜尋結果 */
-
     const results = el(
         'div',
         null,
         target
     );
 
-    /* 百岳搜尋結果 */
-
-    const peakBox = el(
+    const peakResults = el(
         'div',
         null,
         target
     );
 
-    peakBox.className = 'content-card';
+    /* 手動新增 */
 
-    const peakCount = el(
-        'h3',
-        '',
-        peakBox
-    );
-
-    const peakList = el(
+    const manualBox = el(
         'div',
         null,
-        peakBox
+        target
     );
 
-    peakList.style.maxHeight = '280px';
+    manualBox.style.marginTop = '16px';
 
-    peakList.style.overflowY = 'auto';
+    btn(
+        '找不到路線？手動新增紀錄',
+        manualBox,
+        () => onManual(
+            [...selected.values()]
+        )
+    );
 
-    /* 搜尋比對 */
+    /* 關鍵字比對 */
 
     function matchesPeak(peak, keyword) {
 
@@ -311,8 +249,6 @@ export function renderRoutePicker(
     }
 
     function matchesRoute(route, keyword) {
-
-        if (!keyword) return true;
 
         const fields = [
 
@@ -333,7 +269,9 @@ export function renderRoutePicker(
             if (peak) {
 
                 fields.push(
+
                     peak.name,
+
                     ...(peak.aliases || [])
                 );
             }
@@ -345,14 +283,35 @@ export function renderRoutePicker(
         );
     }
 
-    /* 更新已選百岳 */
+    /* 顯示已選山岳 */
 
     function renderSelection() {
 
-        chips.replaceChildren();
+        selection.replaceChildren();
 
-        selectedCount.textContent =
-            `已選取 ${selected.size} 座百岳`;
+        if (!selected.size) return;
+
+        const box = el(
+            'div',
+            null,
+            selection
+        );
+
+        box.className = 'content-card';
+
+        el(
+            'h3',
+            `已選取 ${selected.size} 座百岳`,
+            box
+        );
+
+        const chips = el(
+            'div',
+            null,
+            box
+        );
+
+        chips.className = 'form-actions';
 
         for (const [id, name] of selected) {
 
@@ -363,107 +322,28 @@ export function renderRoutePicker(
 
                     selected.delete(id);
 
+                    expandedRoute = null;
+
                     refresh();
                 }
             );
         }
-    }
 
-    /* 更新百岳清單 */
+        btn(
+            '清除已選百岳',
+            box,
+            () => {
 
-    function renderPeaks(keyword, routes) {
+                selected.clear();
 
-        peakList.replaceChildren();
+                expandedRoute = null;
 
-        const relatedIds = new Set();
-
-        for (const route of routes) {
-
-            for (const name of route.peaks) {
-
-                const peak = getPeakByName(name);
-
-                if (peak) {
-                    relatedIds.add(peak.id);
-                }
+                refresh();
             }
-        }
-
-        const filtered = PEAKS.filter(peak =>
-
-            !keyword ||
-
-            matchesPeak(peak, keyword) ||
-
-            relatedIds.has(peak.id)
         );
-
-        peakCount.textContent =
-            `相關百岳：${filtered.length} 座`;
-
-        if (!filtered.length) {
-
-            el(
-                'p',
-                '沒有符合條件的百岳。',
-                peakList
-            );
-
-            return;
-        }
-
-        for (const peak of filtered) {
-
-            const label = el(
-                'label',
-                null,
-                peakList
-            );
-
-            label.style.display = 'block';
-
-            label.style.padding = '6px 0';
-
-            const check = el(
-                'input',
-                null,
-                label
-            );
-
-            check.type = 'checkbox';
-
-            check.checked =
-                selected.has(peak.id);
-
-            el(
-                'span',
-                ` ${peak.name}｜${peak.elevation} m`,
-                label
-            );
-
-            check.addEventListener(
-                'change',
-                () => {
-
-                    if (check.checked) {
-
-                        selected.set(
-                            peak.id,
-                            peak.name
-                        );
-
-                    } else {
-
-                        selected.delete(peak.id);
-                    }
-
-                    refresh();
-                }
-            );
-        }
     }
 
-    /* 數值顯示 */
+    /* 數值格式 */
 
     function valueText(value, unit) {
 
@@ -491,7 +371,7 @@ export function renderRoutePicker(
         return `${a}～${b} ${unit}`;
     }
 
-    /* 路線卡片 */
+    /* 精簡路線清單 */
 
     function renderRoutes(routes) {
 
@@ -507,14 +387,19 @@ export function renderRoutePicker(
 
             el(
                 'p',
-                '沒有符合路線，請調整關鍵字或清除已選百岳，也可以手動新增紀錄。',
+                '沒有符合的路線，請調整關鍵字或已選百岳。',
                 results
             );
 
             return;
         }
 
-        for (const route of routes) {
+        for (
+            const route of routes.slice(
+                0,
+                routeLimit
+            )
+        ) {
 
             const card = el(
                 'div',
@@ -524,16 +409,47 @@ export function renderRoutePicker(
 
             card.className = 'content-card';
 
-            el('h3', route.name, card);
+            const opened =
+                expandedRoute === route.id;
+
+            const toggle = btn(
+
+                route.name +
+                    (opened ? ' ▴' : ' ›'),
+
+                card,
+
+                () => {
+
+                    expandedRoute = opened
+
+                        ? null
+
+                        : route.id;
+
+                    refresh();
+                }
+            );
+
+            toggle.style.width = '100%';
+
+            toggle.style.textAlign = 'left';
+
+            toggle.setAttribute(
+                'aria-expanded',
+                String(opened)
+            );
 
             el(
                 'p',
-                `包含百岳：${
-                    route.peaks.join('、') ||
-                    '山岳關聯待核對'
-                }`,
+                route.peaks.join('、') ||
+                    '山岳關聯待核對',
                 card
             );
+
+            /* 未展開時只顯示名稱 */
+
+            if (!opened) continue;
 
             el(
                 'p',
@@ -553,7 +469,13 @@ export function renderRoutePicker(
                         route.elevation,
                         'm'
                     )
-                }｜累計下降：${
+                }`,
+                card
+            );
+
+            el(
+                'p',
+                `累計下降：${
                     valueText(
                         route.descent,
                         'm'
@@ -597,11 +519,21 @@ export function renderRoutePicker(
                 card,
                 () => {
 
+                    const defaults =
+                        getRouteDefaults(
+                            route.id
+                        );
+
+                    if (!defaults) {
+
+                        alert('找不到路線資料');
+
+                        return;
+                    }
+
                     onSelect({
 
-                        ...getRouteDefaults(
-                            route.id
-                        ),
+                        ...defaults,
 
                         selectedPeaks: [
                             ...selected.values()
@@ -616,56 +548,228 @@ export function renderRoutePicker(
                 true
             );
         }
+
+        /* 分批顯示搜尋結果 */
+
+        if (routes.length > routeLimit) {
+
+            btn(
+                `顯示更多路線（剩餘 ${
+                    routes.length - routeLimit
+                } 筆）`,
+                results,
+                () => {
+
+                    routeLimit += 10;
+
+                    refresh();
+                }
+            );
+        }
     }
 
-    /* 統一更新畫面 */
+    /* 百岳搜尋及多選 */
+
+    function renderPeaks(keyword, routes) {
+
+        peakResults.replaceChildren();
+
+        if (!keyword) return;
+
+        const relatedIds = new Set();
+
+        for (const route of routes) {
+
+            for (const name of route.peaks) {
+
+                const peak = getPeakByName(name);
+
+                if (peak) {
+                    relatedIds.add(peak.id);
+                }
+            }
+        }
+
+        const filtered = PEAKS.filter(peak =>
+
+            matchesPeak(peak, keyword) ||
+
+            relatedIds.has(peak.id)
+        );
+
+        filtered.sort((a, b) =>
+
+            Number(matchesPeak(b, keyword)) -
+
+            Number(matchesPeak(a, keyword))
+        );
+
+        if (!filtered.length) return;
+
+        const box = el(
+            'div',
+            null,
+            peakResults
+        );
+
+        box.className = 'content-card';
+
+        el(
+            'h3',
+            `相關百岳：${filtered.length} 座`,
+            box
+        );
+
+        el(
+            'p',
+            '可跨關鍵字勾選多座百岳。',
+            box
+        );
+
+        for (
+            const peak of filtered.slice(
+                0,
+                peakLimit
+            )
+        ) {
+
+            const label = el(
+                'label',
+                null,
+                box
+            );
+
+            label.style.display = 'block';
+
+            label.style.padding = '6px 0';
+
+            const check = el(
+                'input',
+                null,
+                label
+            );
+
+            check.type = 'checkbox';
+
+            check.checked =
+                selected.has(peak.id);
+
+            el(
+                'span',
+                ` ${peak.name}｜${peak.elevation} m`,
+                label
+            );
+
+            check.addEventListener(
+                'change',
+                () => {
+
+                    if (check.checked) {
+
+                        selected.set(
+                            peak.id,
+                            peak.name
+                        );
+
+                    } else {
+
+                        selected.delete(
+                            peak.id
+                        );
+                    }
+
+                    expandedRoute = null;
+
+                    refresh();
+                }
+            );
+        }
+
+        if (filtered.length > peakLimit) {
+
+            btn(
+                '顯示更多百岳',
+                box,
+                () => {
+
+                    peakLimit += 10;
+
+                    refresh();
+                }
+            );
+        }
+    }
+
+    /* 更新搜尋結果 */
 
     function refresh() {
 
         const keyword = norm(q.value);
 
+        renderSelection();
+
+        results.replaceChildren();
+
+        peakResults.replaceChildren();
+
+        /* 空白搜尋不顯示全部資料 */
+
+        if (!keyword && !selected.size) {
+
+            const hint = el(
+                'p',
+                '請輸入關鍵字開始搜尋。',
+                results
+            );
+
+            hint.style.textAlign = 'center';
+
+            hint.style.padding = '20px 0';
+
+            return;
+        }
+
         const allRoutes = getRoutes();
 
-        const keywordMatches = allRoutes.filter(
+        const keywordMatches = keyword
 
-            route => matchesRoute(
-                route,
-                keyword
+            ? allRoutes.filter(route =>
+
+                matchesRoute(
+                    route,
+                    keyword
+                )
             )
-        );
 
-        let matched;
+            : allRoutes;
+
+        let matched = keywordMatches;
+
+        /* 已選百岳與關鍵字共同篩選 */
 
         if (selected.size) {
 
-            matched = getRoutesForPeaks(
-                [...selected.values()]
-            );
+            const selectedRoutes =
+                getRoutesForPeaks(
+                    [...selected.values()]
+                );
 
             const ids = new Set(
-                keywordMatches.map(r => r.id)
+                selectedRoutes.map(r => r.id)
             );
 
-            const intersection = matched.filter(
+            matched = keywordMatches.filter(
                 r => ids.has(r.id)
             );
-
-            if (intersection.length) {
-                matched = intersection;
-            }
-
-        } else {
-
-            matched = keywordMatches;
         }
 
-        /* 完全相符的路線優先 */
+        /* 完全符合的路線優先 */
 
         matched.sort((a, b) => {
 
-            const score = r => {
+            const score = route => {
 
-                const name = norm(r.name);
+                const name = norm(route.name);
 
                 if (!keyword) return 0;
 
@@ -685,8 +789,6 @@ export function renderRoutePicker(
             return score(b) - score(a);
         });
 
-        renderSelection();
-
         renderRoutes(matched);
 
         renderPeaks(
@@ -695,7 +797,34 @@ export function renderRoutePicker(
         );
     }
 
-    /* 匯入私人資料庫 */
+    /* 即時搜尋事件 */
+
+    q.addEventListener(
+        'input',
+        () => {
+
+            routeLimit = 10;
+
+            peakLimit = 10;
+
+            expandedRoute = null;
+
+            refresh();
+        }
+    );
+
+    /* 資料庫狀態 */
+
+    function updateStatus(count) {
+
+        status.textContent =
+            `目前資料庫：${count} 筆路線`;
+
+        summary.textContent =
+            `路線資料庫管理（${count} 筆）`;
+    }
+
+    /* 匯入資料 */
 
     file.addEventListener(
         'change',
@@ -710,8 +839,14 @@ export function renderRoutePicker(
                         file.files[0]
                     );
 
-                status.textContent =
-                    `已匯入 ${rows.length} 筆路線`;
+                updateStatus(rows.length);
+
+                routeLimit = 10;
+                peakLimit = 10;
+
+                expandedRoute = null;
+
+                database.open = false;
 
                 refresh();
 
@@ -727,19 +862,13 @@ export function renderRoutePicker(
         }
     );
 
-    q.addEventListener(
-        'input',
-        refresh
-    );
-
-    /* 讀取既有路線 */
+    /* 還原既有資料 */
 
     try {
 
         const routes = restoreRoutes();
 
-        status.textContent =
-            `目前資料庫：${routes.length} 筆路線`;
+        updateStatus(routes.length);
 
     } catch (error) {
 
