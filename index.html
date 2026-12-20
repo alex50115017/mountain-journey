@@ -1,0 +1,337 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="description"
+          content="山中旅人｜個人登山紀錄、百岳足跡、體能分析與行程管理平台">
+
+    <meta name="theme-color" content="#427C9B">
+
+    <title>山中旅人 Mountain Journey</title>
+
+    <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+    <link rel="stylesheet" href="./css/style.css">
+</head>
+
+<body>
+
+    <!-- 網站頂部 -->
+    <header class="site-header">
+
+        <div class="brand">
+            <img src="./assets/logo.svg"
+                 alt="山中旅人 LOGO"
+                 class="brand-logo">
+
+            <div>
+                <h1>山中旅人</h1>
+                <p>MOUNTAIN JOURNEY</p>
+            </div>
+        </div>
+
+        <div class="header-actions">
+            <button id="notificationButton"
+                    type="button"
+                    aria-label="通知中心">
+                通知中心
+            </button>
+
+            <button id="accountButton"
+                    type="button">
+                個人帳號
+            </button>
+        </div>
+
+    </header>
+
+    <div class="app-layout">
+
+        <!-- 左側導覽列 -->
+        <aside class="sidebar">
+
+            <nav class="navigation" aria-label="主要導覽">
+
+                <button class="nav-item active"
+                        data-page="dashboard">
+                    個人總覽
+                </button>
+
+                <button class="nav-item"
+                        data-page="journeys">
+                    我的登山足跡
+                </button>
+
+                <button class="nav-item"
+                        data-page="analysis">
+                    登山體能分析
+                </button>
+
+                <button class="nav-item"
+                        data-page="estimate">
+                    行程時間預估
+                </button>
+
+                <button class="nav-item"
+                        data-page="planner">
+                    登山行程規劃
+                </button>
+
+                <button class="nav-item"
+                        data-page="equipment">
+                    裝備管理
+                </button>
+
+                <button class="nav-item"
+                        data-page="expenses">
+                    費用管理
+                </button>
+
+                <button class="nav-item"
+                        data-page="goals">
+                    年度目標與成就
+                </button>
+
+                <button class="nav-item"
+                        data-page="notifications">
+                    通知中心
+                </button>
+
+                <button class="nav-item"
+                        data-page="settings">
+                    系統設定
+                </button>
+
+            </nav>
+
+            <div class="sidebar-footer">
+                山中旅人 V1.0
+                <br>
+                個人開發測試版
+            </div>
+
+        </aside>
+
+        <!-- 主要內容 -->
+        <main class="main-content" id="mainContent">
+
+            <section id="dashboard" class="page active">
+
+                <!-- 首頁山景 -->
+                <div class="hero">
+
+                    <div class="hero-content">
+
+                        <p class="hero-subtitle">
+                            MOUNTAIN JOURNEY
+                        </p>
+
+                        <h2>
+                            記錄每一步，<br>
+                            收藏每一座山。
+                        </h2>
+
+                        <p>
+                            每一段旅程，都是屬於自己的山林故事。
+                        </p>
+
+                        <button class="primary-button"
+                                data-action="new-journey">
+                            ＋ 新增登山紀錄
+                        </button>
+
+                    </div>
+
+                    <svg class="hero-landscape"
+                         viewBox="0 0 800 320"
+                         preserveAspectRatio="xMidYMax slice"
+                         aria-hidden="true">
+
+                        <circle cx="650" cy="65" r="38"
+                                fill="#F3CC91"/>
+
+                        <path d="M0 320 L160 145 L260 240
+                                 L440 45 L680 320 Z"
+                              fill="#ABCBD9"/>
+
+                        <path d="M220 320 L480 135 L580 215
+                                 L700 110 L800 320 Z"
+                              fill="#7DA9BE"/>
+
+                        <path d="M398 90 L440 45 L490 102
+                                 L442 83 L425 96 Z"
+                              fill="#FFFFFF"/>
+
+                        <path d="M460 320 Q390 275 500 245
+                                 T540 190"
+                              stroke="#F7F4E9"
+                              stroke-width="8"
+                              fill="none"/>
+
+                    </svg>
+
+                </div>
+
+                <!-- 個人統計 -->
+                <section class="dashboard-section">
+
+                    <h2>我的登山數據</h2>
+
+                    <div class="stats-grid">
+
+                        <article class="stat-card">
+                            <p>百岳完成進度</p>
+                            <h3 id="peakCount">— / 100</h3>
+                            <span>累計完成百岳</span>
+                        </article>
+
+                        <article class="stat-card">
+                            <p>登山次數</p>
+                            <h3 id="tripCount">—</h3>
+                            <span>累計登山紀錄</span>
+                        </article>
+
+                        <article class="stat-card">
+                            <p>累計登山里程</p>
+                            <h3 id="totalDistance">— km</h3>
+                            <span>依運動軌跡統計</span>
+                        </article>
+
+                        <article class="stat-card">
+                            <p>累計爬升高度</p>
+                            <h3 id="totalElevation">— m</h3>
+                            <span>依運動軌跡統計</span>
+                        </article>
+
+                        <article class="stat-card">
+                            <p>累計登山時間</p>
+                            <h3 id="totalHours">— hr</h3>
+                            <span>歷史活動時間</span>
+                        </article>
+
+                        <article class="stat-card">
+                            <p>累計登山支出</p>
+                            <h3 id="totalExpenses">NT$ —</h3>
+                            <span>個人費用紀錄</span>
+                        </article>
+
+                    </div>
+
+                </section>
+
+                <!-- 未來行程 -->
+                <section class="content-card">
+
+                    <div class="section-heading">
+                        <h2>下一趟登山</h2>
+
+                        <button class="secondary-button"
+                                data-page="planner">
+                            查看行程
+                        </button>
+                    </div>
+
+                    <div id="upcomingTrip" class="empty-state">
+                        尚未載入預定行程
+                    </div>
+
+                </section>
+
+                <!-- 年度目標 -->
+                <section class="content-card">
+
+                    <div class="section-heading">
+                        <h2>年度目標與成就</h2>
+
+                        <button class="secondary-button"
+                                data-page="goals">
+                            管理目標
+                        </button>
+                    </div>
+
+                    <div id="dashboardGoals" class="empty-state">
+                        尚未建立年度目標
+                    </div>
+
+                </section>
+
+                <!-- 最近登山紀錄 -->
+                <section class="content-card">
+
+                    <div class="section-heading">
+                        <h2>近期登山足跡</h2>
+
+                        <button class="secondary-button"
+                                data-page="journeys">
+                            查看全部
+                        </button>
+                    </div>
+
+                    <div id="recentJourneys" class="empty-state">
+                        尚未建立登山紀錄
+                    </div>
+
+                </section>
+
+            </section>
+
+            <!-- 其他功能頁面 -->
+            <section id="journeys" class="page" hidden>
+                <h2>我的登山足跡</h2>
+                <div id="journeysContent"></div>
+            </section>
+
+            <section id="analysis" class="page" hidden>
+                <h2>登山體能分析</h2>
+                <div id="analysisContent"></div>
+            </section>
+
+            <section id="estimate" class="page" hidden>
+                <h2>行程時間預估</h2>
+                <div id="estimateContent"></div>
+            </section>
+
+            <section id="planner" class="page" hidden>
+                <h2>登山行程規劃</h2>
+                <div id="plannerContent"></div>
+            </section>
+
+            <section id="equipment" class="page" hidden>
+                <h2>裝備管理</h2>
+                <div id="equipmentContent"></div>
+            </section>
+
+            <section id="expenses" class="page" hidden>
+                <h2>費用管理</h2>
+                <div id="expensesContent"></div>
+            </section>
+
+            <section id="goals" class="page" hidden>
+                <h2>年度目標與成就</h2>
+                <div id="goalsContent"></div>
+            </section>
+
+            <section id="notifications" class="page" hidden>
+                <h2>通知中心</h2>
+                <div id="notificationsContent"></div>
+            </section>
+
+            <section id="settings" class="page" hidden>
+                <h2>系統設定</h2>
+                <div id="settingsContent"></div>
+            </section>
+
+            <footer class="site-footer">
+                © 山中旅人 Mountain Journey
+            </footer>
+
+        </main>
+
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+
+</body>
+</html>
