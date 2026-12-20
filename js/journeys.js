@@ -1,4 +1,4 @@
-
+import { renderAchievements } from "./achievements.js";
 /* =========================================
    山中旅人 Mountain Journey
    我的登山足跡 V1.0
@@ -122,8 +122,8 @@ function renderList() {
         </div>
 
         <div class="tabs">
-            <button class="tab-button" disabled>
-                百岳地圖（待建置）
+                        <button class="tab-button" id="showAchievements">
+                百岳成就
             </button>
 
             <button class="tab-button active">
@@ -183,7 +183,29 @@ function renderList() {
             searchText = event.target.value;
             renderRecords();
         });
+container.querySelector("#showAchievements")
+    .addEventListener("click", () => {
 
+        container.innerHTML = `
+            <div class="section-heading">
+                <h2>我的百岳成就</h2>
+
+                <button class="secondary-button"
+                        id="backToJourneys">
+                    返回登山紀錄
+                </button>
+            </div>
+
+            <div id="achievementContent"></div>
+        `;
+
+        container.querySelector("#backToJourneys")
+            .addEventListener("click", renderList);
+
+        renderAchievements(
+            container.querySelector("#achievementContent")
+        );
+    });
     renderRecords();
 }
 
