@@ -1,85 +1,89 @@
 
 /* =========================================
    山中旅人 Mountain Journey
-   百岳成就管理 V1.0
+   百岳成就管理 V2.0
 ========================================= */
 
 import {
     PEAKS,
     getPeakByName,
     validatePeaks
-} from "./peaks.js";
+} from './peaks.js';
 
-const STORAGE_KEY = "mj_journeys_v1";
+const STORAGE_KEY = 'mj_journeys_v1';
 
-function escapeHTML(value) {
-    return String(value ?? "").replace(
-        /[&<>"']/g,
-        char => ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;"
-        })[char]
+const norm = v => String(v ?? '')
+    .normalize('NFKC')
+    .replace(/峯/g, '峰')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+
+/* 讀取既有登山紀錄 */
+
+function loadJourneys() {
+
+    const raw = localStorage.getItem(
+        STORAGE_KEY
     );
-}
 
-/* 讀取登山紀錄 */
-
-function readJourneys() {
-    const records = JSON.parse(
-        localStorage.getItem(STORAGE_KEY) || "[]"
-    );
+    const records = JSON.parse(raw || '[]');
 
     if (!Array.isArray(records)) {
-        throw new Error("Invalid journey records");
+        throw new Error('登山紀錄格式異常');
     }
 
     return records;
 }
 
-/* 建立百岳登頂紀錄 */
+/* 統計已完成百岳 */
 
 export function getCompletedPeaks() {
 
     const completed = new Map();
 
-    for (const journey of readJourneys()) {
+    for (const journey of loadJourneys()) {
 
-        const names = String(journey.peaks || "")
-            .split(/[、，,；;\n／/]+/)
-            .map(name => name.trim())
-            .filter(Boolean);
+        const names = Array.isArray(journey.peaks)
+
+            ? journey.peaks
+
+            : String(journey.peaks || '')
+                .split(/[、，,；;\n／]+/);
+
+        const visited = new Set();
 
         for (const name of names) {
 
-            const peak = getPeakByName(name);
+            const peak = getPeakByName(
+                String(name).trim()
+            );
 
-            if (!peak) continue;
+            if (!peak || visited.has(peak.id)) {
+                continue;
+            }
+
+            visited.add(peak.id);
 
             if (!completed.has(peak.id)) {
                 completed.set(peak.id, []);
             }
 
-            const visits = completed.get(peak.id);
+            completed.get(peak.id).push({
 
-            if (visits.some(
-                visit => visit.id === journey.id
-            )) continue;
-
-            visits.push({
                 id: journey.id,
-                date: journey.date,
-                name: journey.name
+                name: journey.name,
+                date: journey.date
+
             });
         }
     }
 
     for (const visits of completed.values()) {
+
         visits.sort((a, b) =>
-            String(a.date).localeCompare(
-                String(b.date)
+
+            String(a.date || '').localeCompare(
+                String(b.date || '')
             )
         );
     }
@@ -87,245 +91,557 @@ export function getCompletedPeaks() {
     return completed;
 }
 
-/* 百岳完成率 */
+/* 百岳完成統計 */
 
 export function getAchievementStats() {
 
-    const completed = getCompletedPeaks();
-
     const total = PEAKS.length;
+
+    const completed = getCompletedPeaks().size;
 
     return {
         total,
-        completed: completed.size,
-        remaining: total - completed.size,
+        completed,
+        remaining: total - completed,
+
         percentage: total
-            ? completed.size / total * 100
+
+            ? Math.round(
+                completed / total * 100
+            )
+
             : 0
     };
 }
 
-/* 顯示百岳清單 */
+/* 百岳成就畫面 */
 
-export function renderAchievements(target) {
+export function renderAchievements(
+    target,
+    options = {}
+) {
+
+    const onCreate = typeof options.onCreate
+        === 'function'
+
+        ? options.onCreate
+
+        : null;
+
+    const selected = new Map();
+
+    const el = (tag, text, parent) => {
+
+        const node = document.createElement(tag);
+
+        if (text != null) {
+            node.textContent = text;
+        }
+
+        if (parent) {
+            parent.append(node);
+        }
+
+        return node;
+    };
+
+    const btn = (text, parent, fn, primary = false) => {
+
+        const node = el('button', text, parent);
+
+        node.type = 'button';
+
+        node.className = primary
+
+            ? 'primary-button'
+
+            : 'secondary-button';
+
+        node.addEventListener('click', fn);
+
+        return node;
+    };
+
+    target.replaceChildren();
 
     let completed;
     let stats;
 
-    const validation = validatePeaks();
-
-    if (!validation.valid) {
-        target.textContent =
-            "百岳資料庫異常：" +
-            validation.errors.join("、");
-        return;
-    }
-
     try {
+
         completed = getCompletedPeaks();
         stats = getAchievementStats();
+
     } catch (error) {
-        console.error(error);
-        target.textContent = "無法讀取登山紀錄";
+
+        el(
+            'p',
+            `無法讀取登山紀錄：${error.message}`,
+            target
+        );
+
         return;
     }
 
-    target.innerHTML = `
-        <div class="stats-grid"
-             style="margin-bottom:20px">
+    /* 檢查百岳資料庫 */
 
-            <article class="stat-card">
-                <p>已完成百岳</p>
-                <h3>${stats.completed} / ${stats.total}</h3>
-            </article>
+    const validation = validatePeaks();
 
-            <article class="stat-card">
-                <p>尚未完成</p>
-                <h3>${stats.remaining} 座</h3>
-            </article>
+    if (validation.valid === false) {
 
-            <article class="stat-card">
-                <p>百岳完成率</p>
-                <h3>${stats.percentage.toFixed(0)}%</h3>
-            </article>
+        el(
+            'p',
+            '百岳資料庫存在待核對項目。',
+            target
+        );
+    }
 
-        </div>
+    /* 統計區 */
 
-        <article class="content-card">
+    el('h2', '百岳成就', target);
 
-            <h2>百岳成就進度</h2>
+    const statsGrid = el('div', null, target);
 
-            <div style="
-                height:10px;
-                background:#dce8ef;
-                border-radius:20px;
-                overflow:hidden;
-                margin:16px 0">
+    statsGrid.className = 'stats-grid';
 
-                <div style="
-                    height:100%;
-                    width:${stats.percentage}%;
-                    background:#427c9b">
-                </div>
+    const statItems = [
 
-            </div>
+        ['百岳總數', stats.total],
 
-            <p>完成狀態依登山紀錄中的登頂山岳自動更新。</p>
+        ['已完成', stats.completed],
 
-        </article>
+        ['尚未完成', stats.remaining],
 
-        <article class="content-card">
+        ['完成比例', `${stats.percentage}%`]
 
-            <div class="form-grid">
+    ];
 
-                <div class="form-group">
-                    <label>搜尋百岳</label>
-                    <input id="peakSearch"
-                           type="search"
-                           placeholder="輸入山名或別名">
-                </div>
+    for (const [label, value] of statItems) {
 
-                <div class="form-group">
-                    <label>完成狀態</label>
+        const card = el(
+            'div',
+            null,
+            statsGrid
+        );
 
-                    <select id="peakStatus">
-                        <option value="all">全部</option>
-                        <option value="done">已完成</option>
-                        <option value="todo">未完成</option>
-                    </select>
-                </div>
+        card.className = 'stat-card';
 
-                <div class="form-group">
-                    <label>山脈分類</label>
+        el('p', label, card);
+        el('h2', String(value), card);
+    }
 
-                    <select id="peakRange">
-                        <option value="">全部山脈</option>
-                        <option value="玉山山脈">玉山山脈</option>
-                        <option value="雪山山脈">雪山山脈</option>
-                        <option value="中央山脈">中央山脈</option>
-                    </select>
-                </div>
+    /* 進度條 */
 
-            </div>
+    const progress = el(
+        'progress',
+        null,
+        target
+    );
 
-            <p id="peakCount"></p>
+    progress.max = stats.total || 100;
 
-            <div id="peakList"></div>
+    progress.value = stats.completed;
 
-        </article>
-    `;
+    progress.style.width = '100%';
 
-    const search = target.querySelector("#peakSearch");
-    const status = target.querySelector("#peakStatus");
-    const range = target.querySelector("#peakRange");
-    const list = target.querySelector("#peakList");
-    const count = target.querySelector("#peakCount");
+    progress.style.height = '18px';
 
-    function renderList() {
+    el(
+        'p',
+        `已完成 ${stats.completed} / ${stats.total} 座百岳`,
+        target
+    );
 
-        const keyword = search.value
-            .trim()
-            .normalize("NFKC")
-            .replace(/峯/g, "峰")
-            .replace(/\s+/g, "");
+    /* 搜尋與篩選 */
 
-        const filtered = PEAKS.filter(peak => {
+    const filters = el('div', null, target);
 
-            const done = completed.has(peak.id);
+    filters.className = 'content-card';
 
-            const matchName = [
-                peak.name,
-                ...peak.aliases
-            ].some(name =>
-                name.includes(keyword)
-            );
+    const search = el('input', null, filters);
 
-            const matchStatus =
-                status.value === "all" ||
-                (status.value === "done" && done) ||
-                (status.value === "todo" && !done);
+    search.id = 'peakSearch';
 
-            const matchRange =
-                !range.value ||
-                peak.range === range.value;
+    search.placeholder = '搜尋百岳名稱或別名';
 
-            return matchName &&
-                matchStatus &&
-                matchRange;
-        });
+    search.setAttribute(
+        'aria-label',
+        '搜尋百岳'
+    );
 
-        count.textContent =
-            `共 ${filtered.length} 座百岳`;
+    const status = el('select', null, filters);
 
-        if (!filtered.length) {
-            list.innerHTML = `
-                <div class="empty-state">
-                    沒有符合條件的山岳
-                </div>
-            `;
+    status.id = 'peakStatus';
+
+    for (const [value, label] of [
+
+        ['all', '全部百岳'],
+
+        ['done', '已完成'],
+
+        ['todo', '未完成']
+
+    ]) {
+
+        const option = el(
+            'option',
+            label,
+            status
+        );
+
+        option.value = value;
+    }
+
+    const range = el('select', null, filters);
+
+    range.id = 'peakRange';
+
+    const allRange = el(
+        'option',
+        '全部山脈',
+        range
+    );
+
+    allRange.value = 'all';
+
+    const ranges = [...new Set(
+
+        PEAKS.map(p => p.range).filter(Boolean)
+
+    )];
+
+    for (const name of ranges) {
+
+        const option = el(
+            'option',
+            name,
+            range
+        );
+
+        option.value = name;
+    }
+
+    btn(
+        '清除搜尋與篩選',
+        filters,
+        () => {
+
+            search.value = '';
+            status.value = 'all';
+            range.value = 'all';
+
+            renderList();
+        }
+    );
+
+    /* 多選操作區 */
+
+    const selection = el(
+        'div',
+        null,
+        target
+    );
+
+    selection.className = 'content-card';
+
+    const count = el('p', '', selection);
+
+    const chips = el('div', null, selection);
+
+    const createSelected = btn(
+
+        '新增所選百岳登頂紀錄',
+
+        selection,
+
+        () => createJourney(
+            [...selected.values()]
+        ),
+
+        true
+    );
+
+    btn(
+        '清除已選百岳',
+        selection,
+        () => {
+
+            selected.clear();
+            renderList();
+
+        }
+    );
+
+    const resultCount = el('p', '', target);
+
+    resultCount.id = 'peakCount';
+
+    const list = el('div', null, target);
+
+    list.id = 'peakList';
+
+    /* 新增登頂紀錄 */
+
+    function createJourney(names) {
+
+        if (!names.length) {
+
+            alert('請先選取百岳');
+
             return;
         }
 
-        list.innerHTML = filtered.map(peak => {
+        if (!onCreate) {
 
-            const visits =
-                completed.get(peak.id) || [];
+            alert(
+                '登山紀錄模組尚未完成串接'
+            );
 
-            const done = visits.length > 0;
+            return;
+        }
 
-            return `
-                <article style="
-                    padding:16px 0;
-                    border-bottom:1px solid #dce8ef">
-
-                    <div style="
-                        display:flex;
-                        align-items:center;
-                        justify-content:space-between;
-                        gap:12px">
-
-                        <div>
-                            <h3>
-                                ${String(peak.rank).padStart(3, "0")}
-                                ｜${escapeHTML(peak.name)}
-                            </h3>
-
-                            <p>
-                                ${peak.elevation.toLocaleString()} m
-                                ｜${escapeHTML(peak.range)}
-                            </p>
-                        </div>
-
-                        <span style="
-                            color:${done ? "#43866b" : "#718895"};
-                            font-weight:600;
-                            white-space:nowrap">
-
-                            ${done ? "✓ 已完成" : "未完成"}
-
-                        </span>
-                    </div>
-
-                    ${done ? `
-                        <p>
-                            首次登頂：
-                            ${escapeHTML(visits[0].date)}
-                        </p>
-
-                        <p>
-                            累計登頂：${visits.length} 次
-                        </p>
-                    ` : ""}
-
-                </article>
-            `;
-
-        }).join("");
+        onCreate(names);
     }
 
-    search.addEventListener("input", renderList);
-    status.addEventListener("change", renderList);
-    range.addEventListener("change", renderList);
+    /* 更新多選狀態 */
+
+    function renderSelection() {
+
+        count.textContent =
+            `已選取 ${selected.size} 座百岳`;
+
+        chips.replaceChildren();
+
+        createSelected.disabled =
+            selected.size === 0 || !onCreate;
+
+        for (const [id, name] of selected) {
+
+            btn(
+                `${name} ×`,
+                chips,
+                () => {
+
+                    selected.delete(id);
+                    renderList();
+
+                }
+            );
+        }
+    }
+
+    /* 更新百岳清單 */
+
+    function renderList() {
+
+        list.replaceChildren();
+
+        renderSelection();
+
+        const q = norm(search.value);
+
+        const filtered = PEAKS.filter(peak => {
+
+            const matchedName = [
+
+                peak.name,
+
+                ...(peak.aliases || [])
+
+            ].some(name =>
+
+                norm(name).includes(q)
+            );
+
+            const done = completed.has(
+                peak.id
+            );
+
+            const matchedStatus =
+
+                status.value === 'all' ||
+
+                (
+                    status.value === 'done' &&
+                    done
+                ) ||
+
+                (
+                    status.value === 'todo' &&
+                    !done
+                );
+
+            const matchedRange =
+
+                range.value === 'all' ||
+
+                peak.range === range.value;
+
+            return matchedName &&
+                matchedStatus &&
+                matchedRange;
+        });
+
+        resultCount.textContent =
+            `符合條件：${filtered.length} 座`;
+
+        if (!filtered.length) {
+
+            el(
+                'p',
+                '沒有符合條件的百岳，請調整搜尋或篩選。',
+                list
+            );
+
+            return;
+        }
+
+        for (const peak of filtered) {
+
+            const visits = completed.get(
+                peak.id
+            ) || [];
+
+            const card = el(
+                'div',
+                null,
+                list
+            );
+
+            card.className = 'content-card';
+
+            const label = el(
+                'label',
+                null,
+                card
+            );
+
+            const checkbox = el(
+                'input',
+                null,
+                label
+            );
+
+            checkbox.type = 'checkbox';
+
+            checkbox.checked = selected.has(
+                peak.id
+            );
+
+            el(
+                'strong',
+                ` ${peak.rank}. ${peak.name}`,
+                label
+            );
+
+            checkbox.addEventListener(
+                'change',
+                () => {
+
+                    if (checkbox.checked) {
+
+                        selected.set(
+                            peak.id,
+                            peak.name
+                        );
+
+                    } else {
+
+                        selected.delete(
+                            peak.id
+                        );
+                    }
+
+                    renderSelection();
+                }
+            );
+
+            el(
+                'p',
+                `${peak.elevation} m｜${peak.range || '山脈待確認'}`,
+                card
+            );
+
+            const tag = el(
+
+                'span',
+
+                visits.length
+                    ? '已完成'
+                    : '未完成',
+
+                card
+            );
+
+            tag.className = 'status-tag';
+
+            if (visits.length) {
+
+                el(
+                    'p',
+                    `首次紀錄：${visits[0].date || '未提供'}`,
+                    card
+                );
+
+                el(
+                    'p',
+                    `登頂次數：${visits.length} 次`,
+                    card
+                );
+
+                const history = el(
+                    'details',
+                    null,
+                    card
+                );
+
+                el(
+                    'summary',
+                    '查看歷次登頂紀錄',
+                    history
+                );
+
+                for (const visit of visits) {
+
+                    el(
+                        'p',
+                        `${visit.date || '日期未提供'}｜${visit.name || peak.name}`,
+                        history
+                    );
+                }
+            }
+
+            const create = btn(
+
+                visits.length
+
+                    ? '再次登頂紀錄'
+
+                    : '新增登頂紀錄',
+
+                card,
+
+                () => createJourney([peak.name])
+            );
+
+            create.disabled = !onCreate;
+        }
+    }
+
+    search.addEventListener(
+        'input',
+        renderList
+    );
+
+    status.addEventListener(
+        'change',
+        renderList
+    );
+
+    range.addEventListener(
+        'change',
+        renderList
+    );
 
     renderList();
 }
