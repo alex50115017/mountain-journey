@@ -1,0 +1,53 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 160 160"
+     role="img"
+     aria-labelledby="logoTitle">
+
+    <title id="logoTitle">
+        山中旅人 Mountain Journey
+    </title>
+
+    <!-- 晴空背景 -->
+    <rect x="4"
+          y="4"
+          width="152"
+          height="152"
+          rx="36"
+          fill="#DEEDF5"/>
+
+    <!-- 暖陽 -->
+    <circle cx="112"
+            cy="42"
+            r="17"
+            fill="#F3CC91"/>
+
+    <!-- 遠方山峰 -->
+    <path d="M14 120 L58 48 L98 120 Z"
+          fill="#83B4C0"/>
+
+    <!-- 主要山峰 -->
+    <path d="M48 120 L96 30 L148 120 Z"
+          fill="#427C9B"/>
+
+    <!-- 山頂白雪 -->
+    <path d="M78 64 L96 30 L116 65
+             L96 55 L88 65 Z"
+          fill="#FFFFFF"/>
+
+    <!-- 山腳地形 -->
+    <path d="M14 120
+             Q80 100 148 120
+             L148 132
+             Q80 152 14 132 Z"
+          fill="#A7C9D8"/>
+
+    <!-- 山間步道 -->
+    <path d="M72 145
+             C130 123 53 121 93 98"
+          stroke="#FFFFFF"
+          stroke-width="5"
+          stroke-linecap="round"
+          fill="none"/>
+
+</svg>
