@@ -1,594 +1,1412 @@
-import { renderAchievements } from "./achievements.js";
+
 /* =========================================
    山中旅人 Mountain Journey
-   我的登山足跡 V1.0
+   個人登山紀錄管理 V2.0
 ========================================= */
 
-const STORAGE_KEY = "mj_journeys_v1";
+import {
+    renderAchievements
+} from './achievements.js';
 
-let records = [];
-let container = null;
-let context = null;
-let editingId = null;
-let searchText = "";
+import {
+    renderRoutePicker
+} from './route-picker.js';
 
-const categories = [
-    "百岳",
-    "小百岳",
-    "中級山",
-    "郊山",
-    "縱走",
-    "其他"
+const STORAGE_KEY = 'mj_journeys_v1';
+
+const CATEGORIES = [
+    '百岳',
+    '小百岳',
+    '中級山',
+    '郊山',
+    '縱走',
+    '其他'
 ];
 
-/* 讀取紀錄 */
+let container = null;
+let context = null;
+let records = [];
 
-function loadRecords() {
-    try {
-        const data = JSON.parse(
-            localStorage.getItem(STORAGE_KEY) || "[]"
-        );
+/* 基礎工具 */
 
-        if (!Array.isArray(data)) {
-            throw new Error("Invalid data");
-        }
+function el(tag, text, parent) {
 
-        records = data;
-        return true;
+    const node = document.createElement(tag);
 
-    } catch (error) {
-        console.error(error);
-        return false;
+    if (text != null) {
+        node.textContent = text;
     }
-}
 
-/* 儲存紀錄 */
-
-function saveRecords(nextRecords) {
-    try {
-        localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify(nextRecords)
-        );
-
-        records = nextRecords;
-        return true;
-
-    } catch (error) {
-        console.error(error);
-        alert("儲存失敗，請確認瀏覽器儲存空間及權限。");
-        return false;
+    if (parent) {
+        parent.append(node);
     }
+
+    return node;
 }
 
-/* 安全文字 */
+function button(
+    text,
+    parent,
+    action,
+    type = 'secondary'
+) {
 
-function esc(value) {
-    return context.escapeHTML(value);
+    const node = el(
+        'button',
+        text,
+        parent
+    );
+
+    node.type = 'button';
+
+    node.className = `${type}-button`;
+
+    node.addEventListener(
+        'click',
+        action
+    );
+
+    return node;
 }
-
-/* 日期 */
 
 function today() {
-    return new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Taipei",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-    }).format(new Date());
+
+    const parts = new Intl.DateTimeFormat(
+        'en-CA',
+        {
+            timeZone: 'Asia/Taipei',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }
+    ).formatToParts(new Date());
+
+    const get = type => parts.find(
+        p => p.type === type
+    ).value;
+
+    return [
+        get('year'),
+        get('month'),
+        get('day')
+    ].join('-');
 }
 
-/* 統計 */
+function numberOrNull(value) {
 
-function getStats() {
-    return records.reduce((result, item) => {
-        result.count += 1;
-        result.distance += Number(item.distance) || 0;
-        result.elevation += Number(item.elevation) || 0;
-        result.minutes += Number(item.minutes) || 0;
-        return result;
-    }, {
-        count: 0,
-        distance: 0,
-        elevation: 0,
-        minutes: 0
-    });
+    if (
+        value == null ||
+        String(value).trim() === ''
+    ) {
+        return null;
+    }
+
+    const n = Number(value);
+
+    if (!Number.isFinite(n) || n < 0) {
+        throw new Error('請輸入有效的非負數值');
+    }
+
+    return n;
 }
 
-/* 時間格式 */
+function displayNumber(value, unit) {
 
-function formatDuration(minutes) {
-    const value = Number(minutes) || 0;
-    const hours = Math.floor(value / 60);
-    const mins = value % 60;
+    return value == null || value === ''
 
-    return `${hours} 小時 ${mins} 分`;
+        ? '未提供'
+
+        : `${value} ${unit}`;
 }
 
-/* 功能主畫面 */
+function displayTime(minutes) {
 
-function renderList() {
+    if (minutes == null || minutes === '') {
+        return '未提供';
+    }
 
-    const stats = getStats();
+    return `${Math.floor(minutes / 60)} 小時 ` +
+        `${minutes % 60} 分鐘`;
+}
 
-    container.innerHTML = `
-        <div class="section-heading">
-            <p>記錄屬於你的每一段山林旅程。</p>
+function peakNames(value) {
 
-            <button class="primary-button"
-                    id="createJourney">
-                ＋ 新增登山紀錄
-            </button>
-        </div>
+    return [...new Set(
 
-        <div class="tabs">
-                        <button class="tab-button" id="showAchievements">
-                百岳成就
-            </button>
+        (
+            Array.isArray(value)
 
-            <button class="tab-button active">
-                登山紀錄
-            </button>
+                ? value
 
-            <button class="tab-button" disabled>
-                個人相簿（待建置）
-            </button>
-        </div>
+                : String(value || '')
+                    .split(/[、，,；;\n／]+/)
 
-        <div class="stats-grid"
-             style="margin-bottom:20px">
+        ).map(v => String(v).trim())
+            .filter(Boolean)
+    )];
+}
 
-            <article class="stat-card">
-                <p>累計登山次數</p>
-                <h3>${stats.count} 次</h3>
-            </article>
+/* 資料讀取及儲存 */
 
-            <article class="stat-card">
-                <p>累計登山里程</p>
-                <h3>${stats.distance.toFixed(1)} km</h3>
-            </article>
+function loadRecords() {
 
-            <article class="stat-card">
-                <p>累計爬升高度</p>
-                <h3>${Math.round(stats.elevation).toLocaleString()} m</h3>
-            </article>
+    const raw = localStorage.getItem(
+        STORAGE_KEY
+    );
 
-        </div>
+    const data = JSON.parse(raw || '[]');
 
-        <article class="content-card">
+    if (!Array.isArray(data)) {
+        throw new Error('登山紀錄格式異常');
+    }
 
-            <div class="form-group">
-                <label for="journeySearch">
-                    搜尋登山紀錄
-                </label>
+    records = data;
+}
 
-                <input id="journeySearch"
-                       type="search"
-                       placeholder="輸入山名、行程名稱或分類"
-                       value="${esc(searchText)}">
-            </div>
+function saveRecords(next) {
 
-            <div id="journeyList"></div>
+    localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(next)
+    );
 
-        </article>
+    records = next;
+}
 
-        <div id="journeyEditor"></div>
-    `;
+export function getJourneys() {
 
-    container.querySelector("#createJourney")
-        .addEventListener("click", openCreateForm);
+    loadRecords();
 
-    container.querySelector("#journeySearch")
-        .addEventListener("input", event => {
-            searchText = event.target.value;
-            renderRecords();
-        });
-container.querySelector("#showAchievements")
-    .addEventListener("click", () => {
+    return JSON.parse(
+        JSON.stringify(records)
+    );
+}
 
-        container.innerHTML = `
-            <div class="section-heading">
-                <h2>我的百岳成就</h2>
+/* 模組入口 */
 
-                <button class="secondary-button"
-                        id="backToJourneys">
-                    返回登山紀錄
-                </button>
-            </div>
+export function render(target, appContext) {
 
-            <div id="achievementContent"></div>
-        `;
+    container = target;
+    context = appContext;
 
-        container.querySelector("#backToJourneys")
-            .addEventListener("click", renderList);
+    try {
 
-        renderAchievements(
-            container.querySelector("#achievementContent")
+        loadRecords();
+        renderList();
+
+    } catch (error) {
+
+        container.replaceChildren();
+
+        el(
+            'p',
+            `無法讀取登山紀錄：${error.message}`,
+            container
         );
-    });
-    renderRecords();
+    }
+}
+
+/* 新增紀錄入口 */
+
+export function openCreateForm() {
+
+    if (!container) return;
+
+    renderPicker([]);
+}
+
+/* 頁面標題 */
+
+function heading(title, subtitle) {
+
+    const box = el(
+        'div',
+        null,
+        container
+    );
+
+    box.className = 'section-heading';
+
+    el('h2', title, box);
+
+    if (subtitle) {
+        el('p', subtitle, box);
+    }
+
+    return box;
 }
 
 /* 登山紀錄列表 */
 
-function renderRecords() {
+function renderList() {
 
-    const list = container.querySelector("#journeyList");
+    container.replaceChildren();
 
-    const keyword = searchText.trim().toLowerCase();
+    heading(
+        '我的登山足跡',
+        '記錄每一次登山旅程'
+    );
 
-    const filtered = records
-        .filter(item => {
-            return [
-                item.name,
-                item.peaks,
-                item.category,
-                item.date
-            ].join(" ").toLowerCase().includes(keyword);
-        })
-        .sort((a, b) => b.date.localeCompare(a.date));
+    const actions = el(
+        'div',
+        null,
+        container
+    );
 
-    if (!filtered.length) {
-        list.innerHTML = `
-            <div class="empty-state">
-                ${keyword
-                    ? "找不到符合條件的紀錄"
-                    : "尚未建立登山紀錄"}
-            </div>
-        `;
-        return;
+    actions.className = 'form-actions';
+
+    button(
+        '＋ 新增登山紀錄',
+        actions,
+        () => renderPicker([]),
+        'primary'
+    );
+
+    button(
+        '百岳成就',
+        actions,
+        showAchievements
+    );
+
+    button(
+        '備份登山紀錄',
+        actions,
+        backupRecords
+    );
+
+    /* 統計資料 */
+
+    const grid = el(
+        'div',
+        null,
+        container
+    );
+
+    grid.className = 'stats-grid';
+
+    const sum = key => {
+
+        const values = records
+
+            .filter(r =>
+                r[key] != null &&
+                r[key] !== '' &&
+                (
+                    r.metricSources?.[key] ||
+                    r.dataSource
+                ) !== 'reference'
+            )
+
+            .map(r => Number(r[key]))
+
+            .filter(Number.isFinite);
+
+        return values.length
+
+            ? values.reduce(
+                (a, b) => a + b,
+                0
+            )
+
+            : null;
+    };
+
+    const distance = sum('distance');
+    const elevation = sum('elevation');
+
+    const stats = [
+
+        ['登山次數', `${records.length} 次`],
+
+        [
+            '累計實際里程',
+            distance == null
+                ? '未提供'
+                : `${distance.toFixed(1)} km`
+        ],
+
+        [
+            '累計實際爬升',
+            elevation == null
+                ? '未提供'
+                : `${Math.round(elevation)} m`
+        ]
+
+    ];
+
+    for (const [label, value] of stats) {
+
+        const card = el(
+            'div',
+            null,
+            grid
+        );
+
+        card.className = 'stat-card';
+
+        el('p', label, card);
+        el('h2', value, card);
     }
 
-    list.innerHTML = filtered.map(item => `
-        <article class="content-card">
+    /* 搜尋紀錄 */
 
-            <div class="section-heading">
+    const search = el(
+        'input',
+        null,
+        container
+    );
 
-                <div>
-                    <span class="status-tag">
-                        ${esc(item.category)}
-                    </span>
+    search.placeholder =
+        '搜尋行程名稱、山岳、日期或分類';
 
-                    <h2 style="margin-top:10px">
-                        ${esc(item.name)}
-                    </h2>
+    search.setAttribute(
+        'aria-label',
+        '搜尋登山紀錄'
+    );
 
-                    <p>${esc(item.date)}</p>
-                </div>
+    const list = el(
+        'div',
+        null,
+        container
+    );
 
-                <div class="form-actions">
+    function updateList() {
 
-                    <button class="secondary-button"
-                            data-edit="${esc(item.id)}">
-                        編輯
-                    </button>
+        list.replaceChildren();
 
-                    <button class="danger-button"
-                            data-delete="${esc(item.id)}">
-                        刪除
-                    </button>
+        const q = search.value
+            .trim()
+            .toLowerCase();
 
-                </div>
-            </div>
+        const filtered = records
 
-            <p>登頂山岳：${esc(item.peaks || "未填寫")}</p>
+            .filter(r => [
 
-            <p>行程天數：${Number(item.days)} 天</p>
+                r.name,
+                r.date,
+                r.category,
+                ...peakNames(r.peaks)
 
-            <p>登山里程：${Number(item.distance)} km</p>
+            ].join(' ')
+                .toLowerCase()
+                .includes(q))
 
-            <p>累計爬升：${Number(item.elevation)} m</p>
+            .sort((a, b) =>
 
-            <p>累計下降：${Number(item.descent)} m</p>
+                String(b.date || '')
+                    .localeCompare(
+                        String(a.date || '')
+                    )
+            );
 
-            <p>行程時間：${formatDuration(item.minutes)}</p>
+        if (!filtered.length) {
 
-            <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(item.notes || "")}</p>
+            const empty = el(
+                'div',
+                '目前沒有符合條件的登山紀錄',
+                list
+            );
 
-        </article>
-    `).join("");
+            empty.className = 'empty-state';
 
-    list.querySelectorAll("[data-edit]")
-        .forEach(button => {
-            button.addEventListener("click", () => {
-                openEditForm(button.dataset.edit);
-            });
-        });
+            return;
+        }
 
-    list.querySelectorAll("[data-delete]")
-        .forEach(button => {
-            button.addEventListener("click", () => {
-                deleteRecord(button.dataset.delete);
-            });
-        });
+        for (const r of filtered) {
+
+            const card = el(
+                'div',
+                null,
+                list
+            );
+
+            card.className = 'content-card';
+
+            el(
+                'h3',
+                r.name || '未命名行程',
+                card
+            );
+
+            el(
+                'p',
+                `${r.date || '日期未提供'}｜` +
+                `${r.category || '其他'}｜` +
+                `${r.days ?? '未提供'} 天`,
+                card
+            );
+
+            el(
+                'p',
+                `登頂山岳：${
+                    peakNames(r.peaks)
+                        .join('、') || '未提供'
+                }`,
+                card
+            );
+
+            const metric = (key, unit) => {
+
+                const source =
+                    r.metricSources?.[key] ||
+                    r.dataSource;
+
+                const value = displayNumber(
+                    r[key],
+                    unit
+                );
+
+                return source === 'reference' &&
+                    r[key] != null
+
+                    ? `${value}（參考）`
+
+                    : value;
+            };
+
+            el(
+                'p',
+                `里程：${metric('distance', 'km')}｜` +
+                `爬升：${metric('elevation', 'm')}｜` +
+                `下降：${metric('descent', 'm')}`,
+                card
+            );
+
+            el(
+                'p',
+                `實際時間：${displayTime(r.minutes)}`,
+                card
+            );
+
+            if (r.notes) {
+
+                const details = el(
+                    'details',
+                    null,
+                    card
+                );
+
+                el(
+                    'summary',
+                    '查看登山心得',
+                    details
+                );
+
+                const notes = el(
+                    'p',
+                    r.notes,
+                    details
+                );
+
+                notes.style.whiteSpace =
+                    'pre-wrap';
+            }
+
+            const controls = el(
+                'div',
+                null,
+                card
+            );
+
+            controls.className = 'form-actions';
+
+            button(
+                '編輯',
+                controls,
+                () => renderForm(r)
+            );
+
+            button(
+                '刪除',
+                controls,
+                () => deleteRecord(r.id),
+                'danger'
+            );
+        }
+    }
+
+    search.addEventListener(
+        'input',
+        updateList
+    );
+
+    updateList();
 }
 
-/* 新增紀錄 */
+/* 百岳成就 */
 
-export function openCreateForm() {
-    editingId = null;
-    renderForm();
-}
+function showAchievements() {
 
-/* 編輯紀錄 */
+    container.replaceChildren();
 
-function openEditForm(id) {
-    const record = records.find(item => item.id === id);
+    heading(
+        '百岳成就',
+        '搜尋、選取及管理登頂紀錄'
+    );
 
-    if (!record) return;
+    button(
+        '返回登山紀錄',
+        container,
+        renderList
+    );
 
-    editingId = id;
-    renderForm(record);
-}
+    const target = el(
+        'div',
+        null,
+        container
+    );
 
-/* 紀錄表單 */
+    renderAchievements(target, {
 
-function renderForm(record = {}) {
+        onCreate: names => renderPicker(names)
 
-    const editor = container.querySelector("#journeyEditor");
-
-    const totalMinutes = Number(record.minutes) || 0;
-
-    editor.innerHTML = `
-        <article class="content-card">
-
-            <h2>
-                ${editingId ? "編輯登山紀錄" : "新增登山紀錄"}
-            </h2>
-
-            <form id="journeyForm">
-
-                <div class="form-grid">
-
-                    <div class="form-group">
-                        <label>行程名稱 *</label>
-                        <input name="name"
-                               required
-                               maxlength="100"
-                               value="${esc(record.name)}"
-                               placeholder="例如：奇萊南華">
-                    </div>
-
-                    <div class="form-group">
-                        <label>出發日期 *</label>
-                        <input name="date"
-                               type="date"
-                               required
-                               value="${esc(record.date || today())}">
-                    </div>
-
-                    <div class="form-group">
-                        <label>登山分類</label>
-
-                        <select name="category">
-                            ${categories.map(category => `
-                                <option value="${category}"
-                                    ${record.category === category ? "selected" : ""}>
-                                    ${category}
-                                </option>
-                            `).join("")}
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label>行程天數</label>
-                        <input name="days"
-                               type="number"
-                               min="1"
-                               max="365"
-                               required
-                               value="${record.days || 1}">
-                    </div>
-
-                    <div class="form-group">
-                        <label>登頂山岳</label>
-                        <input name="peaks"
-                               maxlength="500"
-                               value="${esc(record.peaks)}"
-                               placeholder="例如：奇萊南峰、南華山">
-                    </div>
-
-                    <div class="form-group">
-                        <label>登山里程（km）</label>
-                        <input name="distance"
-                               type="number"
-                               min="0"
-                               step="0.01"
-                               value="${record.distance ?? 0}">
-                    </div>
-
-                    <div class="form-group">
-                        <label>累計爬升（m）</label>
-                        <input name="elevation"
-                               type="number"
-                               min="0"
-                               step="1"
-                               value="${record.elevation ?? 0}">
-                    </div>
-
-                    <div class="form-group">
-                        <label>累計下降（m）</label>
-                        <input name="descent"
-                               type="number"
-                               min="0"
-                               step="1"
-                               value="${record.descent ?? 0}">
-                    </div>
-
-                    <div class="form-group">
-                        <label>行程時間（小時）</label>
-                        <input name="hours"
-                               type="number"
-                               min="0"
-                               max="8760"
-                               value="${Math.floor(totalMinutes / 60)}">
-                    </div>
-
-                    <div class="form-group">
-                        <label>行程時間（分鐘）</label>
-                        <input name="minutes"
-                               type="number"
-                               min="0"
-                               max="59"
-                               value="${totalMinutes % 60}">
-                    </div>
-
-                </div>
-
-                <div class="form-group">
-                    <label>登山心得及備註</label>
-                    <textarea name="notes"
-                              maxlength="10000"
-                              placeholder="記錄路況、身體狀況、心得及注意事項">${esc(record.notes)}</textarea>
-                </div>
-
-                <div class="form-actions">
-
-                    <button class="primary-button"
-                            type="submit">
-                        儲存紀錄
-                    </button>
-
-                    <button class="secondary-button"
-                            id="cancelJourney"
-                            type="button">
-                        取消
-                    </button>
-
-                </div>
-
-            </form>
-        </article>
-    `;
-
-    editor.querySelector("#journeyForm")
-        .addEventListener("submit", handleSubmit);
-
-    editor.querySelector("#cancelJourney")
-        .addEventListener("click", () => {
-            editingId = null;
-            editor.innerHTML = "";
-        });
-
-    editor.scrollIntoView({
-        behavior: "smooth",
-        block: "start"
     });
 }
 
-/* 儲存表單 */
+/* 百岳及路線選取 */
 
-function handleSubmit(event) {
+function renderPicker(initialPeaks = []) {
 
-    event.preventDefault();
+    container.replaceChildren();
 
-    const form = new FormData(event.target);
-
-    const name = String(form.get("name") || "").trim();
-
-    if (!name) {
-        alert("請輸入行程名稱。");
-        return;
-    }
-
-    const existing = records.find(
-        item => item.id === editingId
+    heading(
+        '新增登山紀錄',
+        '選擇百岳與登山路線'
     );
 
-    const record = {
-        ...existing,
+    button(
+        '返回登山紀錄',
+        container,
+        renderList
+    );
 
-        id: editingId || crypto.randomUUID(),
+    const target = el(
+        'div',
+        null,
+        container
+    );
 
+    target.className = 'content-card';
+
+    renderRoutePicker(target, {
+
+        initialPeaks,
+
+        onSelect: route => {
+
+            renderForm({
+
+                name: route.name,
+
+                category: '百岳',
+
+                peaks: (
+                    route.selectedPeaks || []
+                ).join('、'),
+
+                routeId: route.routeId,
+
+                suggestedPeaks:
+                    route.suggestedPeaks || [],
+
+                distance: route.distance,
+
+                elevation: route.elevation,
+
+                descent: route.descent,
+
+                days: route.days,
+
+                daysMin: route.daysMin,
+
+                daysMax: route.daysMax,
+
+                referenceMinHours:
+                    route.referenceMinHours,
+
+                referenceMaxHours:
+                    route.referenceMaxHours,
+
+                routeReference: {
+
+                    distance: route.distance,
+
+                    elevation: route.elevation,
+
+                    descent: route.descent,
+
+                    daysMin: route.daysMin,
+
+                    daysMax: route.daysMax,
+
+                    minHours:
+                        route.referenceMinHours,
+
+                    maxHours:
+                        route.referenceMaxHours,
+
+                    source: route.source
+
+                },
+
+                dataSource: 'reference',
+
+                minutes: null
+
+            });
+        },
+
+        onManual: names => {
+
+            renderForm({
+
+                name: names.join('、'),
+
+                category: names.length
+                    ? '百岳'
+                    : '其他',
+
+                peaks: names.join('、'),
+
+                dataSource: 'manual'
+
+            });
+        }
+
+    });
+}
+
+/* 新增及編輯表單 */
+
+function renderForm(data = {}) {
+
+    container.replaceChildren();
+
+    const editing = Boolean(data.id);
+
+    heading(
+
+        editing
+
+            ? '編輯登山紀錄'
+
+            : '新增登山紀錄',
+
+        '請確認實際登頂山岳與行程數據'
+    );
+
+    const form = el(
+        'form',
+        null,
+        container
+    );
+
+    form.className = 'content-card';
+
+    const grid = el(
+        'div',
+        null,
+        form
+    );
+
+    grid.className = 'form-grid';
+
+    function field(
+        label,
         name,
+        type,
+        value,
+        required = false
+    ) {
 
-        date: String(form.get("date")),
+        const group = el(
+            'div',
+            null,
+            grid
+        );
 
-        category: String(form.get("category")),
+        group.className = 'form-group';
 
-        peaks: String(form.get("peaks") || "").trim(),
+        const lab = el(
+            'label',
+            label,
+            group
+        );
 
-        days: Number(form.get("days")) || 1,
+        lab.htmlFor = `journey-${name}`;
 
-        distance: Number(form.get("distance")) || 0,
+        const input = el(
+            'input',
+            null,
+            group
+        );
 
-        elevation: Number(form.get("elevation")) || 0,
+        input.id = `journey-${name}`;
 
-        descent: Number(form.get("descent")) || 0,
+        input.name = name;
+        input.type = type;
+        input.value = value ?? '';
+        input.required = required;
 
-        minutes:
-            (Number(form.get("hours")) || 0) * 60 +
-            (Number(form.get("minutes")) || 0),
+        if (type === 'number') {
 
-        notes: String(form.get("notes") || "").trim(),
+            input.min = '0';
 
-        createdAt:
-            existing?.createdAt || new Date().toISOString(),
+            input.step =
+                name === 'distance'
+                    ? '0.01'
+                    : '1';
+        }
 
-        updatedAt: new Date().toISOString()
-    };
+        return input;
+    }
 
-    const nextRecords = editingId
-        ? records.map(item =>
-            item.id === editingId ? record : item
-        )
-        : [...records, record];
+    const name = field(
 
-    if (!saveRecords(nextRecords)) return;
+        '行程名稱',
 
-    editingId = null;
+        'name',
 
-    renderList();
+        'text',
+
+        data.name,
+
+        true
+    );
+
+    const date = field(
+
+        '登山日期',
+
+        'date',
+
+        'date',
+
+        data.date || today(),
+
+        true
+    );
+
+    /* 行程分類 */
+
+    const categoryGroup = el(
+        'div',
+        null,
+        grid
+    );
+
+    categoryGroup.className = 'form-group';
+
+    const categoryLabel = el(
+        'label',
+        '行程分類',
+        categoryGroup
+    );
+
+    categoryLabel.htmlFor =
+        'journey-category';
+
+    const category = el(
+        'select',
+        null,
+        categoryGroup
+    );
+
+    category.id = 'journey-category';
+
+    for (const item of CATEGORIES) {
+
+        const option = el(
+            'option',
+            item,
+            category
+        );
+
+        option.value = item;
+    }
+
+    category.value = CATEGORIES.includes(
+        data.category
+    )
+
+        ? data.category
+
+        : '百岳';
+
+    const days = field(
+
+        '實際行程天數',
+
+        'days',
+
+        'number',
+
+        data.days ?? null
+    );
+
+    days.min = '1';
+
+    const peaks = field(
+
+        '實際登頂山岳（以頓號分隔）',
+
+        'peaks',
+
+        'text',
+
+        peakNames(data.peaks).join('、')
+    );
+
+    /* 路線建議山岳 */
+
+    if (data.suggestedPeaks?.length) {
+
+        const box = el(
+            'div',
+            null,
+            form
+        );
+
+        box.className = 'content-card';
+
+        el(
+            'h3',
+            '確認實際登頂山岳',
+            box
+        );
+
+        el(
+            'p',
+            '僅勾選實際完成登頂的山岳。',
+            box
+        );
+
+        for (
+            const p of data.suggestedPeaks
+        ) {
+
+            const label = el(
+                'label',
+                null,
+                box
+            );
+
+            label.style.display = 'block';
+
+            const check = el(
+                'input',
+                null,
+                label
+            );
+
+            check.type = 'checkbox';
+
+            check.checked = peakNames(
+                peaks.value
+            ).includes(p);
+
+            el('span', ` ${p}`, label);
+
+            check.addEventListener(
+                'change',
+                () => {
+
+                    const set = new Set(
+                        peakNames(peaks.value)
+                    );
+
+                    if (check.checked) {
+                        set.add(p);
+                    } else {
+                        set.delete(p);
+                    }
+
+                    peaks.value =
+                        [...set].join('、');
+                }
+            );
+
+            peaks.addEventListener(
+                'input',
+                () => {
+
+                    check.checked = peakNames(
+                        peaks.value
+                    ).includes(p);
+                }
+            );
+        }
+    }
+
+    /* 實際及參考數據 */
+
+    const metricSources = {};
+
+    function metricField(label, key) {
+
+        const input = field(
+
+            label,
+
+            key,
+
+            'number',
+
+            data[key]
+        );
+
+        const group = input.parentElement;
+
+        const source = el(
+            'select',
+            null,
+            group
+        );
+
+        source.setAttribute(
+            'aria-label',
+            `${label}資料來源`
+        );
+
+        for (const [value, text] of [
+
+            ['manual', '個人實際數據'],
+
+            ['reference', '路線參考數據'],
+
+            ['gpx', 'GPX 實際數據']
+
+        ]) {
+
+            const option = el(
+                'option',
+                text,
+                source
+            );
+
+            option.value = value;
+        }
+
+        source.value =
+            data.metricSources?.[key] ||
+
+            (
+                data.dataSource === 'reference'
+
+                    ? 'reference'
+
+                    : 'manual'
+            );
+
+        if (!source.value) {
+            source.value = 'manual';
+        }
+
+        metricSources[key] = source;
+
+        return input;
+    }
+
+    const distance = metricField(
+
+        '里程（km）',
+
+        'distance'
+    );
+
+    const elevation = metricField(
+
+        '累計爬升（m）',
+
+        'elevation'
+    );
+
+    const descent = metricField(
+
+        '累計下降（m）',
+
+        'descent'
+    );
+
+    const hours = field(
+
+        '實際登山時間（小時）',
+
+        'hours',
+
+        'number',
+
+        data.minutes == null
+
+            ? ''
+
+            : Math.floor(data.minutes / 60)
+    );
+
+    const minutes = field(
+
+        '實際登山時間（分鐘）',
+
+        'minutes',
+
+        'number',
+
+        data.minutes == null
+
+            ? ''
+
+            : data.minutes % 60
+    );
+
+    minutes.max = '59';
+
+    /* 參考行程資訊 */
+
+    if (data.routeReference) {
+
+        const ref = data.routeReference;
+
+        const box = el(
+            'div',
+            null,
+            form
+        );
+
+        box.className = 'content-card';
+
+        el('h3', '路線參考資料', box);
+
+        el(
+            'p',
+            `建議天數：${
+                ref.daysMin ?? '未提供'
+            }${
+                ref.daysMax != null &&
+                ref.daysMax !== ref.daysMin
+
+                    ? '～' + ref.daysMax
+
+                    : ''
+            } 天`,
+            box
+        );
+
+        el(
+            'p',
+            `參考時間：${
+                ref.minHours ?? '未提供'
+            }${
+                ref.maxHours != null &&
+                ref.maxHours !== ref.minHours
+
+                    ? '～' + ref.maxHours
+
+                    : ''
+            } 小時`,
+            box
+        );
+
+        el(
+            'p',
+            '參考數據尚未核實，請依實際行程確認。參考里程及爬升不計入個人實際體能統計。',
+            box
+        );
+    }
+
+    /* 登山心得 */
+
+    const notesGroup = el(
+        'div',
+        null,
+        form
+    );
+
+    notesGroup.className = 'form-group';
+
+    const notesLabel = el(
+        'label',
+        '登山心得及備註',
+        notesGroup
+    );
+
+    notesLabel.htmlFor = 'journey-notes';
+
+    const notes = el(
+        'textarea',
+        null,
+        notesGroup
+    );
+
+    notes.id = 'journey-notes';
+
+    notes.rows = 5;
+
+    notes.value = data.notes || '';
+
+    /* 表單操作 */
+
+    const actions = el(
+        'div',
+        null,
+        form
+    );
+
+    actions.className = 'form-actions';
+
+    const submit = el(
+
+        'button',
+
+        editing ? '儲存修改' : '儲存登山紀錄',
+
+        actions
+    );
+
+    submit.type = 'submit';
+
+    submit.className = 'primary-button';
+
+    button(
+        '取消',
+        actions,
+        renderList
+    );
+
+    /* 儲存登山紀錄 */
+
+    form.addEventListener(
+        'submit',
+        event => {
+
+            event.preventDefault();
+
+            try {
+
+                if (!name.value.trim()) {
+                    throw new Error(
+                        '請輸入行程名稱'
+                    );
+                }
+
+                if (date.value > today()) {
+                    throw new Error(
+                        '未來行程請使用行程規劃功能'
+                    );
+                }
+
+                const actualPeaks = peakNames(
+                    peaks.value
+                );
+
+                if (
+                    actualPeaks.length &&
+                    !confirm(
+                        '確認實際登頂山岳：\n' +
+                        actualPeaks.join('、')
+                    )
+                ) {
+                    return;
+                }
+
+                const h = numberOrNull(
+                    hours.value
+                );
+
+                const m = numberOrNull(
+                    minutes.value
+                );
+
+                const actualMinutes =
+
+                    h == null && m == null
+
+                        ? null
+
+                        : (h || 0) * 60 +
+                            (m || 0);
+
+                const sources =
+                    Object.fromEntries(
+
+                        Object.entries(
+                            metricSources
+                        ).map(([key, input]) => [
+
+                            key,
+                            input.value
+
+                        ])
+                    );
+
+                const now =
+                    new Date().toISOString();
+
+                loadRecords();
+
+                const existing = records.find(
+                    r => r.id === data.id
+                );
+
+                const record = {
+
+                    ...data,
+
+                    ...existing,
+
+                    id: data.id ||
+                        crypto.randomUUID(),
+
+                    name: name.value.trim(),
+
+                    date: date.value,
+
+                    category: category.value,
+
+                    peaks: actualPeaks.join('、'),
+
+                    days: numberOrNull(
+                        days.value
+                    ),
+
+                    distance: numberOrNull(
+                        distance.value
+                    ),
+
+                    elevation: numberOrNull(
+                        elevation.value
+                    ),
+
+                    descent: numberOrNull(
+                        descent.value
+                    ),
+
+                    minutes: actualMinutes,
+
+                    metricSources: sources,
+
+                    dataSource:
+                        Object.values(sources)
+                            .includes('reference')
+
+                            ? 'mixed'
+
+                            : 'manual',
+
+                    notes: notes.value.trim(),
+
+                    createdAt:
+                        existing?.createdAt ||
+                        now,
+
+                    updatedAt: now
+
+                };
+
+                const next = records.filter(
+                    r => r.id !== record.id
+                );
+
+                next.push(record);
+
+                saveRecords(next);
+
+                renderList();
+
+            } catch (error) {
+
+                alert(
+                    `儲存失敗：${error.message}`
+                );
+            }
+        }
+    );
 }
 
 /* 刪除紀錄 */
 
 function deleteRecord(id) {
 
-    const record = records.find(item => item.id === id);
+    const record = records.find(
+        r => r.id === id
+    );
 
     if (!record) return;
 
-    if (!confirm(`確定刪除「${record.name}」？`)) {
+    if (!confirm(
+        `確定刪除「${record.name}」？`
+    )) {
         return;
     }
 
-    const nextRecords = records.filter(
-        item => item.id !== id
-    );
+    try {
 
-    if (!saveRecords(nextRecords)) return;
+        loadRecords();
 
-    editingId = null;
+        saveRecords(
 
-    renderList();
-}
+            records.filter(r => r.id !== id)
 
-/* 提供其他功能讀取紀錄 */
+        );
 
-export function getJourneys() {
-    return JSON.parse(
-        JSON.stringify(records)
-    );
-}
+        renderList();
 
-/* 模組初始化 */
+    } catch (error) {
 
-export function render(target, appContext) {
-
-    container = target;
-    context = appContext;
-    editingId = null;
-
-    if (!loadRecords()) {
-        container.innerHTML = `
-            <div class="empty-state">
-                無法讀取登山紀錄。
-                請勿清除瀏覽器資料，先檢查儲存內容。
-            </div>
-        `;
-        return;
+        alert(
+            `刪除失敗：${error.message}`
+        );
     }
+}
 
-    renderList();
+/* 備份既有紀錄 */
+
+function backupRecords() {
+
+    try {
+
+        loadRecords();
+
+        const blob = new Blob(
+
+            [
+                JSON.stringify(
+                    records,
+                    null,
+                    2
+                )
+            ],
+
+            {
+                type: 'application/json'
+            }
+        );
+
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement(
+            'a'
+        );
+
+        link.href = url;
+
+        link.download =
+            `mountain-journey-${today()}.json`;
+
+        document.body.append(link);
+
+        link.click();
+
+        link.remove();
+
+        setTimeout(
+            () => URL.revokeObjectURL(url),
+            1000
+        );
+
+    } catch (error) {
+
+        alert(
+            `備份失敗：${error.message}`
+        );
+    }
 }
