@@ -3,7 +3,7 @@
    山中旅人 Mountain Journey
    STEP 07-1｜登山行程管理 V1.0
 ========================================= */
-
+import { renderRoutePicker } from './route-picker.js';
 const KEY = 'mj_planner_v1';
 
 const CATEGORIES = [
@@ -246,7 +246,7 @@ export function render(target) {
         `;
 
         target.querySelector('#plannerAdd')
-            .onclick = () => showEditor();
+    .onclick = () => showCreateOptions();
 
         target.querySelector('#plannerSearch')
             .oninput = event => {
@@ -282,11 +282,12 @@ export function render(target) {
             .filter(plan => {
 
                 const text = [
-                    plan.name,
-                    plan.category,
-                    plan.meetingPlace,
-                    plan.notes
-                ].join(' ').toLowerCase();
+    plan.name,
+    plan.category,
+    plan.meetingPlace,
+    plan.notes,
+    ...(plan.peaks || [])
+].join(' ').toLowerCase();
 
                 return (
                     !keyword ||
@@ -370,7 +371,7 @@ export function render(target) {
                     <summary>
                         查看行程詳細資訊
                     </summary>
-
+${routeInfo(plan)}
                     <p>
                         參加人數：
                         ${esc(plan.people)} 人
@@ -456,11 +457,235 @@ ${esc(plan.notes || '無')}</p>
             });
     }
 
+    /* 新增行程方式 */
+
+    function showCreateOptions() {
+
+        const editor = target.querySelector(
+            '#plannerEditor'
+        );
+
+        editor.innerHTML = `
+            <article class="content-card"
+                style="margin-top:20px">
+
+                <h2>選擇新增行程方式</h2>
+
+                <div class="form-actions">
+
+                    <button type="button"
+                        class="primary-button"
+                        id="plannerRoute">
+                        搜尋登山路線
+                    </button>
+
+                    <button type="button"
+                        class="secondary-button"
+                        id="plannerManual">
+                        手動新增行程
+                    </button>
+
+                    <button type="button"
+                        class="secondary-button"
+                        id="plannerBack">
+                        取消
+                    </button>
+
+                </div>
+
+            </article>
+        `;
+
+        editor.querySelector('#plannerRoute')
+            .onclick = () => showRouteSearch();
+
+        editor.querySelector('#plannerManual')
+            .onclick = () => showEditor();
+
+        editor.querySelector('#plannerBack')
+            .onclick = () => editor.replaceChildren();
+
+        editor.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start'
+        });
+    }
+
+    /* 串接百岳路線搜尋 */
+
+    function showRouteSearch() {
+
+        const editor = target.querySelector(
+            '#plannerEditor'
+        );
+
+        editor.innerHTML = `
+            <article class="content-card"
+                style="margin-top:20px">
+
+                <button type="button"
+                    class="secondary-button"
+                    id="plannerRouteBack">
+                    返回新增方式
+                </button>
+
+                <div id="plannerRoutePicker"></div>
+
+            </article>
+        `;
+
+        editor.querySelector('#plannerRouteBack')
+            .onclick = () => showCreateOptions();
+
+        renderRoutePicker(
+            editor.querySelector('#plannerRoutePicker'),
+            {
+                onSelect: route => {
+
+                    const days =
+                        Number(route.daysMin ??
+                            route.daysMax ?? 1);
+
+                    const endDate = new Date(
+                        dateValue(today()) +
+                        (Math.max(1, Math.ceil(days)) - 1)
+                        * DAY
+                    ).toISOString().slice(0, 10);
+
+                    showEditor(null, {
+
+                        name: route.name,
+
+                        category: '百岳',
+
+                        startDate: today(),
+
+                        endDate,
+
+                        routeId: route.routeId,
+
+                        peaks: route.suggestedPeaks || [],
+
+                        distance: route.distance ?? null,
+
+                        elevation: route.elevation ?? null,
+
+                        descent: route.descent ?? null,
+
+                        referenceMinHours:
+                            route.referenceMinHours ?? null,
+
+                        referenceMaxHours:
+                            route.referenceMaxHours ?? null,
+
+                        daysMin: route.daysMin ?? null,
+
+                        daysMax: route.daysMax ?? null,
+
+                        source: route.source ?? null,
+
+                        dataSource: 'reference'
+                    });
+                },
+
+                onManual: peaks => {
+
+                    showEditor(null, {
+                        name: peaks.join('、'),
+                        peaks
+                    });
+                }
+            }
+        );
+
+        editor.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start'
+        });
+    }
+
+    /* 路線參考資料顯示 */
+
+    function routeInfo(plan) {
+
+        if (!plan.routeId && !plan.peaks?.length) {
+            return '';
+        }
+
+        const value = (v, unit) =>
+            v == null
+                ? '未提供'
+                : `${esc(v)} ${unit}`;
+
+        const range = (a, b, unit) => {
+
+            if (a == null && b == null) {
+                return '未提供';
+            }
+
+            if (a == null || b == null || a === b) {
+                return value(a ?? b, unit);
+            }
+
+            return `${esc(a)}～${esc(b)} ${unit}`;
+        };
+
+        return `
+            <article class="content-card"
+                style="margin:16px 0">
+
+                <h3>路線參考資訊</h3>
+
+                <p>包含百岳：
+                    ${esc(
+                        (plan.peaks || []).join('、')
+                        || '未提供'
+                    )}
+                </p>
+
+                <p>參考里程：
+                    ${value(plan.distance, 'km')}
+                </p>
+
+                <p>累計爬升：
+                    ${value(plan.elevation, 'm')}
+                </p>
+
+                <p>累計下降：
+                    ${value(plan.descent, 'm')}
+                </p>
+
+                <p>參考時間：
+                    ${range(
+                        plan.referenceMinHours,
+                        plan.referenceMaxHours,
+                        '小時'
+                    )}
+                </p>
+
+                <p>建議天數：
+                    ${range(
+                        plan.daysMin,
+                        plan.daysMax,
+                        '天'
+                    )}
+                </p>
+
+                <p>
+                    以上為路線參考資料，
+                    非個人實際登山紀錄。
+                </p>
+
+            </article>
+        `;
+    }
+
+
     /* 新增及編輯行程 */
 
-    function showEditor(existing = null) {
+    function showEditor(existing = null, seed = {}) {
 
-        const plan = existing || {
+    const plan = existing || {
 
             name: '',
             category: '百岳',
@@ -470,7 +695,8 @@ ${esc(plan.notes || '無')}</p>
             meetingTime: '',
             meetingPlace: '',
             status: '待出發',
-            notes: ''
+notes: '',
+...seed
         };
 
         const editor = target.querySelector(
@@ -488,7 +714,7 @@ ${esc(plan.notes || '無')}</p>
                         ? '編輯登山行程'
                         : '新增登山行程'}
                 </h2>
-
+${routeInfo(plan)}
                 <form id="plannerForm">
 
                     <div class="form-group">
@@ -755,9 +981,9 @@ ${esc(plan.notes || '無')}</p>
 
                 const record = {
 
-                    ...existing,
+    ...plan,
 
-                    ...data,
+    ...data,
 
                     id: existing?.id ||
                         crypto.randomUUID(),
