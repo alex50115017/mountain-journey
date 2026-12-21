@@ -27,6 +27,16 @@ import {
 } from './trip-weather-panel.js';
 const KEY = 'mj_planner_v1';
 
+import {
+    renderTripCompletion,
+    completionSummary
+} from './trip-completion.js';
+
+import {
+    findJourneyByPlanId,
+    importCompletedTrip
+} from './journeys.js';
+
 const CATEGORIES = [
     '百岳',
     '小百岳',
@@ -395,6 +405,9 @@ ${weatherReminderSummary(plan)}
 
                     ${routeInfo(plan)}
                     ${itinerarySummary(plan)}
+                    
+${completionSummary(plan)}
+
                     ${permitSummary(plan)}
                     ${weatherSummary(plan)}
                     ${preparationSummary(plan)}
@@ -449,6 +462,19 @@ ${esc(plan.notes || '無')}</p>
     data-plan-weather="${esc(plan.id)}">
     登山氣象管理
 </button>
+
+<button
+    type="button"
+    class="primary-button"
+    data-plan-complete="${esc(plan.id)}"
+    ${plan.journeyId ? 'disabled' : ''}>
+
+    ${plan.journeyId
+        ? '已轉入登山足跡'
+        : '完成行程'}
+
+</button>
+                    
                     <button
                         type="button"
                         class="secondary-button"
@@ -685,6 +711,210 @@ rows.querySelectorAll('[data-plan-weather]')
     });
 
         /* 編輯行程 */
+
+/* =========================================
+   STEP 07-7-4
+   完成行程及轉入登山足跡
+========================================= */
+
+rows.querySelectorAll('[data-plan-complete]')
+    .forEach(button => {
+
+        button.onclick = () => {
+
+            const plan = plans.find(
+                p => p.id ===
+                    button.dataset.planComplete
+            );
+
+            if (!plan) return;
+
+            const editor = target.querySelector(
+                '#plannerEditor'
+            );
+
+            if (!editor) return;
+
+            /* 更新原始行程完成狀態 */
+
+            function finishPlan(journey) {
+
+                const next = plans.map(p =>
+
+                    p.id === plan.id
+
+                        ? {
+
+                            ...p,
+
+                            status: '已完成',
+
+                            journeyId:
+                                journey.id,
+
+                            completedAt:
+                                journey.completedAt ||
+                                new Date().toISOString(),
+
+                            completionResult:
+                                journey.completionResult,
+
+                            updatedAt:
+                                new Date().toISOString()
+
+                        }
+
+                        : p
+                );
+
+                if (!save(next)) {
+
+                    alert(
+                        '登山足跡已儲存，' +
+                        '但原始行程狀態更新失敗。' +
+                        '請重新點擊完成行程，' +
+                        '系統不會重複新增紀錄。'
+                    );
+
+                    return false;
+                }
+
+                statusFilter = '全部';
+
+                query = '';
+
+                showList();
+
+                alert(
+                    '行程已完成，' +
+                    '請前往我的登山足跡查看紀錄。'
+                );
+
+                return true;
+            }
+
+            try {
+
+                /* 檢查是否已有轉入紀錄 */
+
+                const existingJourney =
+                    findJourneyByPlanId(
+                        plan.id
+                    );
+
+                if (existingJourney) {
+
+                    if (confirm(
+
+                        '此行程已有登山足跡紀錄。' +
+                        '\n是否同步原始行程完成狀態？' +
+                        '\n不會重複建立登山足跡。'
+
+                    )) {
+
+                        finishPlan(
+                            existingJourney
+                        );
+                    }
+
+                    return;
+                }
+
+                if (plan.journeyId) {
+
+                    alert(
+                        '此行程已完成轉入，' +
+                        '請前往我的登山足跡查看。'
+                    );
+
+                    return;
+                }
+
+                /* 開啟實際登山結果表單 */
+
+                renderTripCompletion(
+
+                    editor,
+
+                    plan,
+
+                    {
+
+                        category:
+                            plan.category,
+
+                        startDate:
+                            plan.startDate,
+
+                        endDate:
+                            plan.endDate,
+
+                        suggestedPeaks:
+                            plan.peaks || [],
+
+                        routeId:
+                            plan.routeId || null,
+
+                        routeReference:
+                            plan.routeReference || null,
+
+                        onComplete: data => {
+
+                            try {
+
+                                const result =
+                                    importCompletedTrip(
+                                        data
+                                    );
+
+                                if (
+                                    !result.success ||
+                                    !result.journey
+                                ) {
+
+                                    throw new Error(
+                                        '登山足跡儲存失敗'
+                                    );
+                                }
+
+                                return finishPlan(
+                                    result.journey
+                                );
+
+                            } catch (error) {
+
+                                alert(
+
+                                    '無法轉入登山足跡：' +
+
+                                    error.message
+
+                                );
+
+                                return false;
+                            }
+                        },
+
+                        onCancel: () => {
+
+                            editor.replaceChildren();
+                        }
+                    }
+                );
+
+            } catch (error) {
+
+                alert(
+
+                    '無法開啟行程完成管理：' +
+
+                    error.message
+
+                );
+            }
+        };
+    });
+
 
         rows.querySelectorAll('[data-plan-edit]')
             .forEach(button => {
