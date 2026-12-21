@@ -1,17 +1,26 @@
 
 /* =========================================
    山中旅人 Mountain Journey
-   STEP 07-1｜登山行程管理 V1.0
+   STEP 07-5｜登山行程管理
 ========================================= */
+
 import { renderRoutePicker } from './route-picker.js';
+
 import {
     renderItinerary,
     itinerarySummary
 } from './itinerary.js';
+
 import {
     renderPermitManager,
     permitSummary
 } from './permits.js';
+
+import {
+    renderPreparation,
+    preparationSummary
+} from './preparation.js';
+
 const KEY = 'mj_planner_v1';
 
 const CATEGORIES = [
@@ -61,6 +70,7 @@ function readPlans() {
 }
 
 export function getPlans() {
+
     return JSON.parse(
         JSON.stringify(readPlans())
     );
@@ -250,11 +260,10 @@ export function render(target) {
             </article>
 
             <div id="plannerEditor"></div>
-
         `;
 
         target.querySelector('#plannerAdd')
-    .onclick = () => showCreateOptions();
+            .onclick = () => showCreateOptions();
 
         target.querySelector('#plannerSearch')
             .oninput = event => {
@@ -290,12 +299,12 @@ export function render(target) {
             .filter(plan => {
 
                 const text = [
-    plan.name,
-    plan.category,
-    plan.meetingPlace,
-    plan.notes,
-    ...(plan.peaks || [])
-].join(' ').toLowerCase();
+                    plan.name,
+                    plan.category,
+                    plan.meetingPlace,
+                    plan.notes,
+                    ...(plan.peaks || [])
+                ].join(' ').toLowerCase();
 
                 return (
                     !keyword ||
@@ -379,9 +388,12 @@ export function render(target) {
                     <summary>
                         查看行程詳細資訊
                     </summary>
-${routeInfo(plan)}
-${itinerarySummary(plan)}
-${permitSummary(plan)}                  
+
+                    ${routeInfo(plan)}
+                    ${itinerarySummary(plan)}
+                    ${permitSummary(plan)}
+                    ${preparationSummary(plan)}
+
                     <p>
                         參加人數：
                         ${esc(plan.people)} 人
@@ -405,18 +417,28 @@ ${esc(plan.notes || '無')}</p>
                 <div
                     class="form-actions"
                     style="margin-top:12px">
-<button
-    type="button"
-    class="primary-button"
-    data-plan-itinerary="${esc(plan.id)}">
-    每日行程規劃
-</button>
-<button
-    type="button"
-    class="secondary-button"
-    data-plan-permits="${esc(plan.id)}">
-    登山申請管理
-</button>
+
+                    <button
+                        type="button"
+                        class="primary-button"
+                        data-plan-itinerary="${esc(plan.id)}">
+                        每日行程規劃
+                    </button>
+
+                    <button
+                        type="button"
+                        class="secondary-button"
+                        data-plan-permits="${esc(plan.id)}">
+                        登山申請管理
+                    </button>
+
+                    <button
+                        type="button"
+                        class="secondary-button"
+                        data-plan-preparation="${esc(plan.id)}">
+                        行前準備及裝備清單
+                    </button>
+
                     <button
                         type="button"
                         class="secondary-button"
@@ -462,19 +484,14 @@ ${esc(plan.notes || '無')}</p>
                             onSave: itinerary => {
 
                                 const next = plans.map(p =>
-
                                     p.id === plan.id
-
                                         ? {
                                             ...p,
-
                                             itinerary,
-
                                             updatedAt:
                                                 new Date()
                                                     .toISOString()
                                         }
-
                                         : p
                                 );
 
@@ -487,14 +504,12 @@ ${esc(plan.notes || '無')}</p>
                             },
 
                             onCancel: () => {
-
                                 editor.replaceChildren();
                             }
                         }
                     );
                 };
             });
-
 
         /* 登山申請管理 */
 
@@ -521,19 +536,14 @@ ${esc(plan.notes || '無')}</p>
                             onSave: permits => {
 
                                 const next = plans.map(p =>
-
                                     p.id === plan.id
-
                                         ? {
                                             ...p,
-
                                             permits,
-
                                             updatedAt:
                                                 new Date()
                                                     .toISOString()
                                         }
-
                                         : p
                                 );
 
@@ -546,7 +556,6 @@ ${esc(plan.notes || '無')}</p>
                             },
 
                             onCancel: () => {
-
                                 editor.replaceChildren();
                             }
                         }
@@ -554,6 +563,61 @@ ${esc(plan.notes || '無')}</p>
                 };
             });
 
+        /* STEP 07-5 行前準備及裝備清單 */
+
+        rows.querySelectorAll('[data-plan-preparation]')
+            .forEach(button => {
+
+                button.onclick = () => {
+
+                    const plan = plans.find(
+                        p => p.id ===
+                            button.dataset.planPreparation
+                    );
+
+                    if (!plan) return;
+
+                    const editor = target.querySelector(
+                        '#plannerEditor'
+                    );
+
+                    renderPreparation(
+                        editor,
+                        plan,
+                        {
+                            plans,
+
+                            onSave: preparation => {
+
+                                const next = plans.map(p =>
+                                    p.id === plan.id
+                                        ? {
+                                            ...p,
+                                            preparation,
+                                            updatedAt:
+                                                new Date()
+                                                    .toISOString()
+                                        }
+                                        : p
+                                );
+
+                                if (save(next)) {
+
+                                    showList();
+
+                                    alert('行前準備及裝備清單已儲存');
+                                }
+                            },
+
+                            onCancel: () => {
+                                editor.replaceChildren();
+                            }
+                        }
+                    );
+                };
+            });
+
+        /* 編輯行程 */
 
         rows.querySelectorAll('[data-plan-edit]')
             .forEach(button => {
@@ -568,6 +632,8 @@ ${esc(plan.notes || '無')}</p>
                     if (plan) showEditor(plan);
                 };
             });
+
+        /* 刪除行程 */
 
         rows.querySelectorAll('[data-plan-delete]')
             .forEach(button => {
@@ -590,6 +656,7 @@ ${esc(plan.notes || '無')}</p>
                     if (save(
                         plans.filter(p => p.id !== id)
                     )) {
+
                         showList();
                     }
                 };
@@ -819,12 +886,11 @@ ${esc(plan.notes || '無')}</p>
         `;
     }
 
-
     /* 新增及編輯行程 */
 
     function showEditor(existing = null, seed = {}) {
 
-    const plan = existing || {
+        const plan = existing || {
 
             name: '',
             category: '百岳',
@@ -834,8 +900,8 @@ ${esc(plan.notes || '無')}</p>
             meetingTime: '',
             meetingPlace: '',
             status: '待出發',
-notes: '',
-...seed
+            notes: '',
+            ...seed
         };
 
         const editor = target.querySelector(
@@ -853,7 +919,9 @@ notes: '',
                         ? '編輯登山行程'
                         : '新增登山行程'}
                 </h2>
-${routeInfo(plan)}
+
+                ${routeInfo(plan)}
+
                 <form id="plannerForm">
 
                     <div class="form-group">
@@ -1029,7 +1097,6 @@ ${routeInfo(plan)}
                 </form>
 
             </article>
-
         `;
 
         const form = editor.querySelector(
@@ -1120,9 +1187,9 @@ ${routeInfo(plan)}
 
                 const record = {
 
-    ...plan,
+                    ...plan,
 
-    ...data,
+                    ...data,
 
                     id: existing?.id ||
                         crypto.randomUUID(),
