@@ -627,6 +627,63 @@ ${esc(plan.notes || '無')}</p>
                 };
             });
 
+/* STEP 07-6 登山氣象管理 */
+
+rows.querySelectorAll('[data-plan-weather]')
+    .forEach(button => {
+
+        button.onclick = () => {
+
+            const plan = plans.find(
+                p => p.id ===
+                    button.dataset.planWeather
+            );
+
+            if (!plan) return;
+
+            const editor = target.querySelector(
+                '#plannerEditor'
+            );
+
+            renderTripWeather(
+                editor,
+                plan,
+                {
+                    onSave: weatherLocations => {
+
+                        const next = plans.map(p =>
+                            p.id === plan.id
+                                ? {
+                                    ...p,
+                                    weatherLocations,
+                                    updatedAt:
+                                        new Date()
+                                            .toISOString()
+                                }
+                                : p
+                        );
+
+                        if (save(next)) {
+
+                            showList();
+
+                            alert('氣象查詢地點已儲存');
+
+                            return true;
+                        }
+
+                        return false;
+                    },
+
+                    onCancel: () => {
+
+                        editor.replaceChildren();
+                    }
+                }
+            );
+        };
+    });
+
         /* 編輯行程 */
 
         rows.querySelectorAll('[data-plan-edit]')
