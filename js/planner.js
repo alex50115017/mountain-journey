@@ -443,7 +443,12 @@ ${esc(plan.notes || '無')}</p>
                         data-plan-preparation="${esc(plan.id)}">
                         行前準備及裝備清單
                     </button>
-
+<button
+    type="button"
+    class="secondary-button"
+    data-plan-weather="${esc(plan.id)}">
+    登山氣象管理
+</button>
                     <button
                         type="button"
                         class="secondary-button"
