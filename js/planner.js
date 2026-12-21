@@ -380,7 +380,7 @@ export function render(target) {
                         查看行程詳細資訊
                     </summary>
 ${routeInfo(plan)}
-${itinerarySummary(plan
+${itinerarySummary(plan)}
 ${permitSummary(plan)}                  
                     <p>
                         參加人數：
