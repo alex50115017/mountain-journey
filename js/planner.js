@@ -20,7 +20,11 @@ import {
     renderPreparation,
     preparationSummary
 } from './preparation.js';
-
+import {
+    renderTripWeather,
+    weatherSummary,
+    weatherReminderSummary
+} from './trip-weather-panel.js';
 const KEY = 'mj_planner_v1';
 
 const CATEGORIES = [
@@ -382,7 +386,7 @@ export function render(target) {
                         ${esc(countdown(plan))}
                     </strong>
                 </p>
-
+${weatherReminderSummary(plan)}
                 <details>
 
                     <summary>
@@ -392,6 +396,7 @@ export function render(target) {
                     ${routeInfo(plan)}
                     ${itinerarySummary(plan)}
                     ${permitSummary(plan)}
+                    ${weatherSummary(plan)}
                     ${preparationSummary(plan)}
 
                     <p>
