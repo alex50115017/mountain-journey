@@ -8,6 +8,10 @@ import {
     renderItinerary,
     itinerarySummary
 } from './itinerary.js';
+import {
+    renderPermitManager,
+    permitSummary
+} from './permits.js';
 const KEY = 'mj_planner_v1';
 
 const CATEGORIES = [
@@ -376,7 +380,8 @@ export function render(target) {
                         查看行程詳細資訊
                     </summary>
 ${routeInfo(plan)}
-${itinerarySummary(plan)}
+${itinerarySummary(plan
+${permitSummary(plan)}                  
                     <p>
                         參加人數：
                         ${esc(plan.people)} 人
@@ -405,6 +410,12 @@ ${esc(plan.notes || '無')}</p>
     class="primary-button"
     data-plan-itinerary="${esc(plan.id)}">
     每日行程規劃
+</button>
+<button
+    type="button"
+    class="secondary-button"
+    data-plan-permits="${esc(plan.id)}">
+    登山申請管理
 </button>
                     <button
                         type="button"
@@ -472,6 +483,65 @@ ${esc(plan.notes || '無')}</p>
                                     showList();
 
                                     alert('每日行程已儲存');
+                                }
+                            },
+
+                            onCancel: () => {
+
+                                editor.replaceChildren();
+                            }
+                        }
+                    );
+                };
+            });
+
+
+        /* 登山申請管理 */
+
+        rows.querySelectorAll('[data-plan-permits]')
+            .forEach(button => {
+
+                button.onclick = () => {
+
+                    const plan = plans.find(
+                        p => p.id ===
+                            button.dataset.planPermits
+                    );
+
+                    if (!plan) return;
+
+                    const editor = target.querySelector(
+                        '#plannerEditor'
+                    );
+
+                    renderPermitManager(
+                        editor,
+                        plan,
+                        {
+                            onSave: permits => {
+
+                                const next = plans.map(p =>
+
+                                    p.id === plan.id
+
+                                        ? {
+                                            ...p,
+
+                                            permits,
+
+                                            updatedAt:
+                                                new Date()
+                                                    .toISOString()
+                                        }
+
+                                        : p
+                                );
+
+                                if (save(next)) {
+
+                                    showList();
+
+                                    alert('登山申請事項已儲存');
                                 }
                             },
 
