@@ -1,7 +1,7 @@
 
 /* =========================================
    山中旅人 Mountain Journey
-   即時關鍵字搜尋 V3.0
+   即時關鍵字搜尋 V3.1
 ========================================= */
 
 import {
@@ -193,6 +193,96 @@ export function renderRoutePicker(
             q.focus();
         }
     );
+
+    /* 路線篩選 V3.1 */
+
+    const filters = el('div', null, target);
+
+    filters.className = 'content-card';
+
+    const makeFilter = (label, options) => {
+
+        const wrapper = el('label', null, filters);
+
+        wrapper.style.display = 'block';
+        wrapper.style.marginBottom = '12px';
+
+        el('span', label, wrapper);
+
+        const control = el('select', null, wrapper);
+
+        control.style.width = '100%';
+
+        for (const [value, text] of options) {
+
+            const option = el('option', text, control);
+
+            option.value = value;
+        }
+
+        control.addEventListener('change', () => {
+
+            routeLimit = 10;
+            expandedRoute = null;
+
+            refresh();
+        });
+
+        return control;
+    };
+
+    const mode = makeFilter('山岳比對方式', [
+        ['all', '包含所選山岳及其他山岳'],
+        ['exact', '僅包含所選山岳']
+    ]);
+
+    const days = makeFilter('行程天數', [
+        ['all', '不限'],
+        ['1', '單日行程'],
+        ['2', '兩日行程'],
+        ['3', '三日以上行程']
+    ]);
+
+    el(
+        'p',
+        '天數依資料庫參考範圍比對；未知天數僅在不限時顯示。',
+        filters
+    );
+
+    btn('重設篩選', filters, () => {
+
+        mode.value = 'all';
+        days.value = 'all';
+
+        routeLimit = 10;
+        expandedRoute = null;
+
+        refresh();
+    });
+
+    function matchesDays(route) {
+
+        if (days.value === 'all') return true;
+
+        const low = route.daysMin ?? route.daysMax;
+        const high = route.daysMax ?? route.daysMin;
+
+        if (
+            !Number.isFinite(low) ||
+            !Number.isFinite(high) ||
+            low < 1 ||
+            high < low
+        ) {
+            return false;
+        }
+
+        const n = Number(days.value);
+
+        return n === 3
+            ? high >= 3
+            : low <= n && high >= n;
+    }
+
 
     /* 已選百岳 */
 
@@ -387,7 +477,7 @@ export function renderRoutePicker(
 
             el(
                 'p',
-                '沒有符合的路線，請調整關鍵字或已選百岳。',
+                '沒有符合的路線，請調整關鍵字、已選百岳或篩選條件。',
                 results
             );
 
@@ -714,7 +804,13 @@ export function renderRoutePicker(
 
         /* 空白搜尋不顯示全部資料 */
 
-        if (!keyword && !selected.size) {
+        mode.disabled = !selected.size;
+
+if (
+    !keyword &&
+    !selected.size &&
+    days.value === 'all'
+) {
 
             const hint = el(
                 'p',
@@ -750,9 +846,10 @@ export function renderRoutePicker(
         if (selected.size) {
 
             const selectedRoutes =
-                getRoutesForPeaks(
-                    [...selected.values()]
-                );
+    getRoutesForPeaks(
+        [...selected.values()],
+        mode.value === 'exact'
+    );
 
             const ids = new Set(
                 selectedRoutes.map(r => r.id)
@@ -762,7 +859,7 @@ export function renderRoutePicker(
                 r => ids.has(r.id)
             );
         }
-
+matched = matched.filter(matchesDays);
         /* 完全符合的路線優先 */
 
         matched.sort((a, b) => {
