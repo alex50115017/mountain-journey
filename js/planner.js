@@ -4,6 +4,10 @@
    STEP 07-1｜登山行程管理 V1.0
 ========================================= */
 import { renderRoutePicker } from './route-picker.js';
+import {
+    renderItinerary,
+    itinerarySummary
+} from './itinerary.js';
 const KEY = 'mj_planner_v1';
 
 const CATEGORIES = [
@@ -372,6 +376,7 @@ export function render(target) {
                         查看行程詳細資訊
                     </summary>
 ${routeInfo(plan)}
+${itinerarySummary(plan)}
                     <p>
                         參加人數：
                         ${esc(plan.people)} 人
@@ -395,7 +400,12 @@ ${esc(plan.notes || '無')}</p>
                 <div
                     class="form-actions"
                     style="margin-top:12px">
-
+<button
+    type="button"
+    class="primary-button"
+    data-plan-itinerary="${esc(plan.id)}">
+    每日行程規劃
+</button>
                     <button
                         type="button"
                         class="secondary-button"
@@ -415,6 +425,65 @@ ${esc(plan.notes || '無')}</p>
             </article>
 
         `).join('');
+
+        /* 每日行程規劃 */
+
+        rows.querySelectorAll('[data-plan-itinerary]')
+            .forEach(button => {
+
+                button.onclick = () => {
+
+                    const plan = plans.find(
+                        p => p.id ===
+                            button.dataset.planItinerary
+                    );
+
+                    if (!plan) return;
+
+                    const editor = target.querySelector(
+                        '#plannerEditor'
+                    );
+
+                    renderItinerary(
+                        editor,
+                        plan,
+                        {
+                            onSave: itinerary => {
+
+                                const next = plans.map(p =>
+
+                                    p.id === plan.id
+
+                                        ? {
+                                            ...p,
+
+                                            itinerary,
+
+                                            updatedAt:
+                                                new Date()
+                                                    .toISOString()
+                                        }
+
+                                        : p
+                                );
+
+                                if (save(next)) {
+
+                                    showList();
+
+                                    alert('每日行程已儲存');
+                                }
+                            },
+
+                            onCancel: () => {
+
+                                editor.replaceChildren();
+                            }
+                        }
+                    );
+                };
+            });
+
 
         rows.querySelectorAll('[data-plan-edit]')
             .forEach(button => {
