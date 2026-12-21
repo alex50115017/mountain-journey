@@ -1410,3 +1410,340 @@ function backupRecords() {
         );
     }
 }
+
+
+/* =========================================
+   STEP 07-7-3
+   登山行程轉入登山足跡
+========================================= */
+
+/* 查詢行程是否已轉入 */
+
+export function findJourneyByPlanId(planId) {
+
+    if (!planId) return null;
+
+    loadRecords();
+
+    const record = records.find(
+        item => item.sourcePlanId === planId
+    );
+
+    return record
+        ? JSON.parse(JSON.stringify(record))
+        : null;
+}
+
+/* 驗證實際登山日期 */
+
+function isValidCompletionDate(value) {
+
+    if (
+        typeof value !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(value)
+    ) {
+        return false;
+    }
+
+    const date = new Date(
+        `${value}T00:00:00Z`
+    );
+
+    return (
+        Number.isFinite(date.getTime()) &&
+        date.toISOString().slice(0, 10) === value
+    );
+}
+
+/* 安全轉入登山足跡 */
+
+export function importCompletedTrip(data) {
+
+    if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data)
+    ) {
+
+        throw new Error(
+            '登山行程資料格式不正確'
+        );
+    }
+
+    const sourcePlanId = String(
+        data.sourcePlanId || ''
+    ).trim();
+
+    if (!sourcePlanId) {
+
+        throw new Error(
+            '缺少原始行程識別碼'
+        );
+    }
+
+    /* 重新讀取最新資料 */
+
+    loadRecords();
+
+    /* 防止重複轉入 */
+
+    const existing = records.find(
+        item => item.sourcePlanId === sourcePlanId
+    );
+
+    if (existing) {
+
+        return {
+
+            success: true,
+
+            alreadyExists: true,
+
+            journey: JSON.parse(
+                JSON.stringify(existing)
+            )
+        };
+    }
+
+    /* 驗證行程名稱 */
+
+    const name = String(
+        data.name || ''
+    ).trim();
+
+    if (!name) {
+
+        throw new Error(
+            '請輸入登山行程名稱'
+        );
+    }
+
+    /* 驗證實際日期 */
+
+    const date = String(
+        data.date || ''
+    );
+
+    const endDate = String(
+        data.endDate || date
+    );
+
+    if (
+        !isValidCompletionDate(date) ||
+        !isValidCompletionDate(endDate)
+    ) {
+
+        throw new Error(
+            '實際登山日期格式不正確'
+        );
+    }
+
+    if (
+        date > today() ||
+        endDate > today()
+    ) {
+
+        throw new Error(
+            '登山紀錄不得使用未來日期'
+        );
+    }
+
+    if (endDate < date) {
+
+        throw new Error(
+            '結束日期不得早於出發日期'
+        );
+    }
+
+    /* 計算實際行程天數 */
+
+    const days = Math.round(
+
+        (
+            Date.parse(
+                `${endDate}T00:00:00Z`
+            ) -
+
+            Date.parse(
+                `${date}T00:00:00Z`
+            )
+        ) / 86400000
+
+    ) + 1;
+
+    if (
+        data.days != null &&
+        Number(data.days) !== days
+    ) {
+
+        throw new Error(
+            '實際行程天數與日期不符'
+        );
+    }
+
+    /* 驗證登山分類 */
+
+    const category = CATEGORIES.includes(
+        data.category
+    )
+        ? data.category
+        : '其他';
+
+    /* 驗證登山結果 */
+
+    const allowedResults = [
+
+        'complete',
+
+        'partial',
+
+        'retreat'
+    ];
+
+    if (!allowedResults.includes(
+        data.completionResult
+    )) {
+
+        throw new Error(
+            '登山完成結果不正確'
+        );
+    }
+
+    /* 實際登頂山岳 */
+
+    const actualPeaks = peakNames(
+        data.peaks
+    );
+
+    const suggestedPeaks = peakNames(
+        data.suggestedPeaks
+    );
+
+    /* 驗證實際數據 */
+
+    const distance = numberOrNull(
+        data.distance
+    );
+
+    const elevation = numberOrNull(
+        data.elevation
+    );
+
+    const descent = numberOrNull(
+        data.descent
+    );
+
+    const minutes = numberOrNull(
+        data.minutes
+    );
+
+    if (
+        minutes != null &&
+        !Number.isInteger(minutes)
+    ) {
+
+        throw new Error(
+            '登山時間必須為整數分鐘'
+        );
+    }
+
+    /* 建立登山足跡 */
+
+    const now = new Date()
+        .toISOString();
+
+    const record = {
+
+        id: crypto.randomUUID(),
+
+        sourcePlanId,
+
+        name,
+
+        date,
+
+        endDate,
+
+        category,
+
+        days,
+
+        peaks: actualPeaks.join('、'),
+
+        suggestedPeaks,
+
+        routeId:
+            data.routeId || null,
+
+        routeReference:
+            data.routeReference || null,
+
+        distance,
+
+        elevation,
+
+        descent,
+
+        minutes,
+
+        completionResult:
+            data.completionResult,
+
+        dataSource: 'manual',
+
+        metricSources: {
+
+            distance: 'manual',
+
+            elevation: 'manual',
+
+            descent: 'manual'
+        },
+
+        notes: String(
+            data.notes || ''
+        ).trim(),
+
+        completedAt: now,
+
+        createdAt: now,
+
+        updatedAt: now
+    };
+
+    /* 保留原有紀錄 */
+
+    const next = [
+
+        ...records,
+
+        record
+    ];
+
+    /* 儲存成功後才回傳結果 */
+
+    try {
+
+        saveRecords(next);
+
+    } catch (error) {
+
+        throw new Error(
+
+            '登山足跡儲存失敗：' +
+
+            error.message
+        );
+    }
+
+    return {
+
+        success: true,
+
+        alreadyExists: false,
+
+        journey: JSON.parse(
+            JSON.stringify(record)
+        )
+    };
+}
