@@ -461,6 +461,403 @@ export function renderRoutePicker(
         return `${a}～${b} ${unit}`;
     }
 
+    /* STEP 06-3-C 路線詳細資訊 */
+
+    function renderRouteDetails(route, card) {
+
+        const box = el('div', null, card);
+
+        box.style.marginTop = '16px';
+        box.style.paddingTop = '12px';
+        box.style.borderTop = '1px solid #dbe5ed';
+        box.style.lineHeight = '1.7';
+        box.style.overflowWrap = 'anywhere';
+
+        const show = (label, value) => {
+
+            const row = el('p', null, box);
+
+            row.style.margin = '6px 0';
+
+            el('strong', `${label}：`, row);
+
+            el(
+                'span',
+                value == null || value === ''
+                    ? '未提供'
+                    : String(value),
+                row
+            );
+        };
+
+        const formatDate = value => {
+
+            if (!value) return '未提供';
+
+            return String(value).replace(/-/g, '/');
+        };
+
+        const formatMinutes = value => {
+
+            if (
+                value == null ||
+                !Number.isFinite(value) ||
+                value < 0
+            ) {
+                return '未提供';
+            }
+
+            const total = Math.round(value);
+
+            const hours = Math.floor(total / 60);
+            const minutes = total % 60;
+
+            return `${hours} 小時 ${minutes} 分鐘`;
+        };
+
+        /* 資料核實狀態 */
+
+        el('h3', '路線詳細資訊', box);
+
+        const verification = el('p', null, box);
+
+        verification.style.padding = '10px 12px';
+        verification.style.borderRadius = '8px';
+        verification.style.fontWeight = '600';
+
+        if (
+            route.verified === true &&
+            route.verificationStatus ===
+                'verified_scope_stats_latest_located'
+        ) {
+
+            verification.textContent =
+                'GPX 已核對｜本次檢索取得近期適配紀錄';
+
+            verification.style.background = '#e8f3ec';
+            verification.style.color = '#286044';
+
+        } else if (
+            route.verified === true &&
+            route.verificationStatus ===
+                'verified_scope_stats_recency_not_exhaustive'
+        ) {
+
+            verification.textContent =
+                'GPX 已核對｜未確認是否為最新紀錄';
+
+            verification.style.background = '#e8f3ec';
+            verification.style.color = '#286044';
+
+        } else if (
+            route.verificationStatus ===
+                'insufficient_data'
+        ) {
+
+            verification.textContent =
+                '資料不足｜部分資訊尚未核實';
+
+            verification.style.background = '#fff3dc';
+            verification.style.color = '#946200';
+
+        } else if (route.verified === true) {
+
+            verification.textContent =
+                '資料庫標記已核對｜核實範圍請參考來源';
+
+            verification.style.background = '#e8f3ec';
+            verification.style.color = '#286044';
+
+        } else {
+
+            verification.textContent =
+                '尚未核實｜僅供行程規劃參考';
+
+            verification.style.background = '#eef2f6';
+            verification.style.color = '#526579';
+        }
+
+        /* 路線基本資料 */
+
+        show('路線類型', route.type);
+        show('起登地點', route.trailhead);
+        show('結束地點', route.endpoint);
+
+        /* 山岳名稱與海拔 */
+
+        el('h4', '路線包含百岳', box);
+
+        if (!route.peaks.length) {
+
+            el('p', '山岳關聯尚待核對', box);
+
+        } else {
+
+            const peakList = el('div', null, box);
+
+            for (const name of route.peaks) {
+
+                const item = Array.isArray(
+                    route.peakElevations
+                )
+                    ? route.peakElevations.find(
+                        p => p.name === name
+                    )
+                    : null;
+
+                const peak = getPeakByName(name);
+
+                const elevation =
+                    item?.elevationM ??
+                    peak?.elevation ??
+                    null;
+
+                const row = el(
+                    'div',
+                    null,
+                    peakList
+                );
+
+                row.style.display = 'flex';
+                row.style.justifyContent =
+                    'space-between';
+
+                row.style.gap = '12px';
+                row.style.padding = '6px 0';
+
+                row.style.borderBottom =
+                    '1px solid #e8eef3';
+
+                el('span', name, row);
+
+                el(
+                    'span',
+                    elevation == null
+                        ? '海拔未提供'
+                        : `${elevation} m`,
+                    row
+                );
+            }
+        }
+
+        if (
+            route.verified !== true ||
+            (
+                route.peakMappingStatus &&
+                route.peakMappingStatus !==
+                    'scope_checked'
+            )
+        ) {
+
+            el(
+                'p',
+                '上述山岳為資料庫關聯項目，不代表已確認完整登頂範圍。',
+                box
+            );
+        }
+
+        /* GPX 實際登山紀錄 */
+
+        el('h4', 'GPX 山友參考紀錄', box);
+
+        show(
+            '實際登山日期',
+            formatDate(route.gpxDate)
+        );
+
+        if (
+            route.gpxEndDate &&
+            route.gpxEndDate !== route.gpxDate
+        ) {
+
+            show(
+                '實際結束日期',
+                formatDate(route.gpxEndDate)
+            );
+        }
+
+        show(
+            '山友紀錄時間',
+            formatMinutes(
+                route.referenceRecordedMinutes
+            )
+        );
+
+        show(
+            '時間計算基準',
+            route.referenceTimeBasis
+        );
+
+        const checkedThrough =
+            route.source?.checkedThrough;
+
+        if (checkedThrough) {
+
+            show(
+                '資料查核截至',
+                formatDate(checkedThrough)
+            );
+        }
+
+        /* 安全處理外部連結 */
+
+        function addSourceLink(label, value) {
+
+            if (
+                typeof value !== 'string' ||
+                !value.trim()
+            ) {
+                return false;
+            }
+
+            let url;
+
+            try {
+
+                url = new URL(value);
+
+                if (
+                    !['https:', 'http:'].includes(
+                        url.protocol
+                    )
+                ) {
+                    return false;
+                }
+
+            } catch {
+
+                return false;
+            }
+
+            const row = el('p', null, box);
+
+            const link = el('a', label, row);
+
+            link.href = url.href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+
+            link.style.color = '#2879a8';
+            link.style.textDecoration = 'underline';
+
+            return true;
+        }
+
+        el('h4', '資料來源', box);
+
+        const hasGpx = addSourceLink(
+            '查看 GPX 原始紀錄',
+            route.gpxUrl
+        );
+
+        if (!hasGpx) {
+
+            el(
+                'p',
+                'GPX 原始紀錄：未提供',
+                box
+            );
+        }
+
+        const sources = new Set();
+
+        const source = route.source;
+
+        if (typeof source === 'string') {
+
+            sources.add(source);
+
+        } else if (source) {
+
+            if (source.url) {
+                sources.add(source.url);
+            }
+
+            for (const key of [
+                'referenceUrls',
+                'geometryEvidenceUrls'
+            ]) {
+
+                if (Array.isArray(source[key])) {
+
+                    for (const url of source[key]) {
+                        sources.add(url);
+                    }
+                }
+            }
+        }
+
+        if (
+            Array.isArray(
+                route.geometrySourceUrls
+            )
+        ) {
+
+            for (
+                const url of
+                route.geometrySourceUrls
+            ) {
+                sources.add(url);
+            }
+        }
+
+        sources.delete(route.gpxUrl);
+
+        let sourceIndex = 1;
+
+        for (const url of sources) {
+
+            if (
+                addSourceLink(
+                    `查看參考來源 ${sourceIndex}`,
+                    url
+                )
+            ) {
+                sourceIndex++;
+            }
+        }
+
+        if (
+            !hasGpx &&
+            sourceIndex === 1
+        ) {
+
+            el(
+                'p',
+                '其他來源連結：未提供',
+                box
+            );
+        }
+
+        /* 補充說明 */
+
+        if (route.note) {
+
+            el('h4', '路線補充說明', box);
+
+            const note = el(
+                'p',
+                route.note,
+                box
+            );
+
+            note.style.whiteSpace = 'pre-wrap';
+        }
+
+        /* 使用限制 */
+
+        const warning = el(
+            'p',
+            '以上數值為路線或山友實際紀錄的參考資料，並非個人體能預估。路線開放、天候、入園及入山申請狀態，請於出發前另行確認。',
+            box
+        );
+
+        warning.style.fontSize = '13px';
+        warning.style.color = '#64748b';
+        warning.style.marginTop = '16px';
+    }
+
+
     /* 精簡路線清單 */
 
     function renderRoutes(routes) {
@@ -598,11 +995,9 @@ export function renderRoutePicker(
                 card
             );
 
-            el(
-                'p',
-                '路線及數值尚未核實，僅供參考。',
-                card
-            );
+           /* STEP 06-3-C 路線詳細資訊 */
+
+renderRouteDetails(route, card);
 
             btn(
                 '使用此路線',
