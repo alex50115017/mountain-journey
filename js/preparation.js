@@ -1,6 +1,15 @@
 
 /* 山中旅人｜STEP 07-5 行前準備 V1.0 */
-
+import {
+    getRememberedWeights,
+    rememberGearWeights,
+    applyRememberedWeights,
+    forgetGearWeight,
+    getGearPresets,
+    saveGearPreset,
+    loadGearPreset,
+    deleteGearPreset
+} from './gear-presets.js';
 const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const groups = [
@@ -413,6 +422,94 @@ export function renderPreparation(
 
                 </div>
 
+                <section class="content-card"
+                    style="margin:16px 0">
+
+                    <h3>我的常用裝備</h3>
+
+                    <p>
+                        裝備重量只需設定一次，
+                        日後套用範本即可自動帶入。
+                    </p>
+
+                    <div class="form-actions">
+
+                        <button
+                            type="button"
+                            id="prepRememberWeights"
+                            class="secondary-button">
+                            記住本次裝備重量
+                        </button>
+
+                        <button
+                            type="button"
+                            id="prepApplyWeights"
+                            class="secondary-button">
+                            帶入已記憶重量
+                        </button>
+
+                    </div>
+
+                    <details style="margin:12px 0">
+
+                        <summary>管理已記憶重量</summary>
+
+                        <div id="prepWeightList"></div>
+
+                    </details>
+
+                    <h3>我的常用範本</h3>
+
+                    <select id="prepPersonalPreset"
+                        style="width:100%">
+
+                        <option value="">
+                            請選擇常用範本
+                        </option>
+
+                    </select>
+
+                    <div class="form-actions"
+                        style="margin:12px 0">
+
+                        <button
+                            type="button"
+                            id="prepLoadPreset"
+                            class="primary-button">
+                            套用常用範本
+                        </button>
+
+                        <button
+                            type="button"
+                            id="prepSavePreset"
+                            class="secondary-button">
+                            儲存為新範本
+                        </button>
+
+                        <button
+                            type="button"
+                            id="prepUpdatePreset"
+                            class="secondary-button">
+                            更新所選範本
+                        </button>
+
+                        <button
+                            type="button"
+                            id="prepDeletePreset"
+                            class="secondary-button">
+                            刪除所選範本
+                        </button>
+
+                    </div>
+
+                    <p style="font-size:13px">
+                        常用範本與裝備重量儲存在目前瀏覽器，
+                        不會修改其他已儲存的登山行程。
+                    </p>
+
+                </section>
+
+
                 ${others.length ? `
 
                     <div class="form-group">
@@ -667,15 +764,333 @@ export function renderPreparation(
                     confirm('取代目前清單？')
                 ) {
 
-                    draft = template(Number(
-                        target.querySelector(
-                            '#prepTemplate'
-                        ).value
-                    ));
+                   try {
+
+    draft = applyRememberedWeights(
+        template(Number(
+            target.querySelector(
+                '#prepTemplate'
+            ).value
+        ))
+    );
+
+} catch (error) {
+
+    alert(
+        '無法帶入裝備重量：' +
+        error.message
+    );
+
+    return;
+}
 
                     draw();
                 }
             };
+
+        /* STEP 08-3 個人裝備及常用範本 */
+
+        const presetSelect = target.querySelector(
+            '#prepPersonalPreset'
+        );
+
+        const weightList = target.querySelector(
+            '#prepWeightList'
+        );
+
+        function gearAction(action) {
+
+            try {
+
+                action();
+
+            } catch (error) {
+
+                alert(
+                    '裝備設定操作失敗：' +
+                    error.message
+                );
+            }
+        }
+
+        function refreshGearSettings(
+            selectedId = ''
+        ) {
+
+            const presets = getGearPresets();
+
+            presetSelect.replaceChildren();
+
+            const placeholder =
+                document.createElement('option');
+
+            placeholder.value = '';
+            placeholder.textContent =
+                '請選擇常用範本';
+
+            presetSelect.append(placeholder);
+
+            for (const preset of presets) {
+
+                const option =
+                    document.createElement('option');
+
+                option.value = preset.id;
+
+                option.textContent =
+                    `${preset.name}（${preset.items.length} 項）`;
+
+                presetSelect.append(option);
+            }
+
+            presetSelect.value = selectedId;
+
+            const weights = getRememberedWeights();
+
+            weightList.replaceChildren();
+
+            if (!weights.length) {
+
+                weightList.textContent =
+                    '尚未記憶任何裝備重量。';
+
+                return;
+            }
+
+            for (const item of weights) {
+
+                const row =
+                    document.createElement('div');
+
+                row.style.display = 'flex';
+
+                row.style.alignItems = 'center';
+
+                row.style.justifyContent =
+                    'space-between';
+
+                row.style.gap = '12px';
+
+                row.style.margin = '8px 0';
+
+                const text =
+                    document.createElement('span');
+
+                text.textContent =
+                    `${item.name}｜${item.weight} g`;
+
+                const remove =
+                    document.createElement('button');
+
+                remove.type = 'button';
+
+                remove.className =
+                    'secondary-button';
+
+                remove.textContent = '移除';
+
+                remove.onclick = () => gearAction(() => {
+
+                    if (!confirm(
+                        `移除「${item.name}」的重量記憶？`
+                    )) return;
+
+                    forgetGearWeight(item.name);
+
+                    refreshGearSettings(
+                        presetSelect.value
+                    );
+                });
+
+                row.append(text, remove);
+
+                weightList.append(row);
+            }
+        }
+
+        /* 記住裝備重量 */
+
+        target.querySelector(
+            '#prepRememberWeights'
+        ).onclick = () => gearAction(() => {
+
+            if (!valid()) return;
+
+            if (!confirm(
+                '將本次基礎裝備重量儲存為常用重量？同名裝備的舊重量將被更新。'
+            )) return;
+
+            const count = rememberGearWeights(
+                draft.filter(
+                    item => item.owner === '個人'
+                )
+            );
+
+            refreshGearSettings(
+                presetSelect.value
+            );
+
+            alert(
+                `已記住 ${count} 項裝備重量`
+            );
+        });
+
+        /* 帶入已記憶重量 */
+
+        target.querySelector(
+            '#prepApplyWeights'
+        ).onclick = () => gearAction(() => {
+
+            if (!confirm(
+                '帶入已記憶重量？只會補入個人基礎裝備尚未填寫的重量。'
+            )) return;
+
+            draft = draft.map(item => {
+
+                if (item.owner !== '個人') {
+                    return item;
+                }
+
+                return applyRememberedWeights(
+                    [item],
+                    false
+                )[0];
+            });
+
+            draw();
+        });
+
+        /* 套用個人範本 */
+
+        target.querySelector(
+            '#prepLoadPreset'
+        ).onclick = () => gearAction(() => {
+
+            const id = presetSelect.value;
+
+            if (!id) {
+
+                alert('請先選擇常用範本');
+
+                return;
+            }
+
+            if (
+                draft.length &&
+                !confirm('取代目前清單？')
+            ) return;
+
+            draft = loadGearPreset(id);
+
+            draw();
+        });
+
+        /* 儲存為新範本 */
+
+        target.querySelector(
+            '#prepSavePreset'
+        ).onclick = () => gearAction(() => {
+
+            if (!valid()) return;
+
+            const name = prompt(
+                '請輸入常用範本名稱',
+                '我的常用登山裝備'
+            );
+
+            if (
+                name === null ||
+                !name.trim()
+            ) return;
+
+            const preset = saveGearPreset(
+                name,
+                draft
+            );
+
+            refreshGearSettings(preset.id);
+
+            alert('常用範本已儲存');
+        });
+
+        /* 更新既有範本 */
+
+        target.querySelector(
+            '#prepUpdatePreset'
+        ).onclick = () => gearAction(() => {
+
+            const id = presetSelect.value;
+
+            if (!id) {
+
+                alert('請先選擇要更新的範本');
+
+                return;
+            }
+
+            if (!valid()) return;
+
+            const preset = getGearPresets().find(
+                item => item.id === id
+            );
+
+            if (!preset) {
+                throw new Error('找不到範本');
+            }
+
+            const name = prompt(
+                '確認或修改範本名稱',
+                preset.name
+            );
+
+            if (
+                name === null ||
+                !name.trim()
+            ) return;
+
+            if (!confirm(
+                '以目前清單更新所選範本？'
+            )) return;
+
+            saveGearPreset(
+                name,
+                draft,
+                id
+            );
+
+            refreshGearSettings(id);
+
+            alert('常用範本已更新');
+        });
+
+        /* 刪除個人範本 */
+
+        target.querySelector(
+            '#prepDeletePreset'
+        ).onclick = () => gearAction(() => {
+
+            const id = presetSelect.value;
+
+            if (!id) {
+
+                alert('請先選擇要刪除的範本');
+
+                return;
+            }
+
+            if (!confirm(
+                '確定刪除此常用範本？不會刪除已建立的登山行程。'
+            )) return;
+
+            deleteGearPreset(id);
+
+            refreshGearSettings();
+
+            alert('常用範本已刪除');
+        });
+
+        gearAction(() => refreshGearSettings());
+
 
         const copy = target.querySelector('#prepCopy');
 
