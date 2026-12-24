@@ -18,6 +18,7 @@ const peakKey = v =>
     getPeakByName(v)?.id ?? norm(v);
 
 let routes = [];
+let routeAliases = {};
 
 export function loadRouteData(data) {
 
@@ -70,9 +71,24 @@ export function loadRouteData(data) {
         };
     });
 
-    routes = next;
+    const nextAliases = Object.create(null);
 
-    return getRoutes();
+for (const [oldId, newId] of Object.entries(
+    data.routeAliases ?? {}
+)) {
+    if (
+        typeof newId === 'string' &&
+        !ids.has(oldId) &&
+        ids.has(newId)
+    ) {
+        nextAliases[oldId] = newId;
+    }
+}
+
+routes = next;
+routeAliases = nextAliases;
+
+return getRoutes();
 }
 
 export async function importRouteFile(file) {
@@ -104,9 +120,28 @@ export function getRoutes() {
 
 export function getRouteById(id) {
 
-    return getRoutes().find(
+    const direct = routes.find(
         r => r.id === id
-    ) ?? null;
+    );
+
+    if (direct) {
+        return JSON.parse(JSON.stringify(direct));
+    }
+
+    const mappedId = Object.prototype
+        .hasOwnProperty.call(routeAliases, id)
+        ? routeAliases[id]
+        : null;
+
+    if (!mappedId) return null;
+
+    const mapped = routes.find(
+        r => r.id === mappedId
+    );
+
+    return mapped
+        ? JSON.parse(JSON.stringify(mapped))
+        : null;
 }
 
 export function searchRoutes(keyword = '') {
