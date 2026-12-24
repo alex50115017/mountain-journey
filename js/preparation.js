@@ -1,16 +1,36 @@
 
-/* 山中旅人｜STEP 07-5 行前準備 V1.0 */
+/* 山中旅人｜行前準備 V2.0
+   STEP 08-4 快速裝備清單 */
+
 import {
-    getRememberedWeights,
+    getGearCatalog,
+    rememberGearItem,
+    forgetGearItem,
     rememberGearWeights,
     applyRememberedWeights,
-    forgetGearWeight,
     getGearPresets,
     saveGearPreset,
     loadGearPreset,
     deleteGearPreset
 } from './gear-presets.js';
-const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const esc = v => String(v ?? '').replace(
+    /[&<>"']/g,
+    c => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[c])
+);
+
+const clone = v => JSON.parse(JSON.stringify(v));
+
+const norm = v => String(v ?? '')
+    .normalize('NFKC')
+    .replace(/\s+/g, '')
+    .toLowerCase();
 
 const groups = [
     '背負及行走',
@@ -57,42 +77,35 @@ const make = (
     notes: ''
 });
 
-function template(index) {
+const known = v =>
+    (typeof v === 'number' || typeof v === 'string') &&
+    String(v).trim() !== '' &&
+    Number.isFinite(Number(v)) &&
+    Number(v) >= 0;
 
+function template(index) {
     if (index === 6) return [];
 
     const a = [];
 
-    const add = (g, n, k) =>
-        n.forEach(x => a.push(make(x, g, k)));
+    const add = (g, names, k) =>
+        names.forEach(n => a.push(make(n, g, k)));
 
     add(groups[0], [
-        '登山背包',
-        '登山鞋',
-        '頭燈',
-        '備用電池'
+        '登山背包', '登山鞋',
+        '頭燈', '備用電池'
     ]);
 
     add(groups[1], [
-        '排汗衣',
-        '雨衣雨褲',
-        '保暖衣物'
+        '排汗衣', '雨衣雨褲', '保暖衣物'
     ]);
 
-    add(groups[3], [
-        '行動糧'
-    ], '食物及消耗品');
-
-    add(groups[3], [
-        '飲用水'
-    ], '飲用水');
+    add(groups[3], ['行動糧'], kinds[1]);
+    add(groups[3], ['飲用水'], kinds[2]);
 
     add(groups[4], [
-        '急救包',
-        '離線地圖',
-        '手機',
-        '哨子',
-        '緊急避難裝備'
+        '急救包', '離線地圖',
+        '手機', '哨子', '緊急避難裝備'
     ]);
 
     add(groups[5], [
@@ -101,7 +114,7 @@ function template(index) {
         '確認交通',
         '告知留守人員',
         '下載離線地圖'
-    ], '行前確認');
+    ], kinds[3]);
 
     if (index >= 1) {
         add(groups[0], ['登山杖']);
@@ -110,23 +123,18 @@ function template(index) {
 
     if (index >= 2) {
         add(groups[1], [
-            '羽絨或保暖外套',
-            '毛帽',
-            '手套'
+            '羽絨或保暖外套', '毛帽', '手套'
         ]);
     }
 
     if (index >= 3) {
-
         add(groups[1], ['備用衣物']);
 
         add(groups[5], [
             '確認住宿及供餐安排'
-        ], '行前確認');
+        ], kinds[3]);
 
-        add(groups[3], [
-            '正餐'
-        ], '食物及消耗品');
+        add(groups[3], ['正餐'], kinds[1]);
     }
 
     if (index === 3 || index === 5) {
@@ -134,12 +142,8 @@ function template(index) {
     }
 
     if (index === 5) {
-        add(groups[2], [
-            '帳篷',
-            '爐具',
-            '炊具',
-            '瓦斯'
-        ]);
+        add(groups[2], ['帳篷', '爐具', '炊具']);
+        add(groups[2], ['瓦斯'], kinds[1]);
     }
 
     a.filter(x =>
@@ -150,7 +154,6 @@ function template(index) {
 }
 
 function stats(items) {
-
     const required = items.filter(x => x.required);
 
     const done = required.filter(x => x.done).length;
@@ -159,44 +162,37 @@ function stats(items) {
         x.carried && x.kind !== '行前確認'
     );
 
-    const known = x =>
-        x.weight !== '' &&
-        x.weight != null &&
-        Number.isFinite(Number(x.weight)) &&
-        Number(x.weight) >= 0;
-
-    const sum = xs => xs.filter(known).reduce(
-        (s, x) => s +
-            Number(x.weight) * Number(x.quantity),
-        0
-    );
+    const sum = xs => xs
+        .filter(x => known(x.weight))
+        .reduce((s, x) =>
+            s + Number(x.weight) * Number(x.quantity),
+            0
+        );
 
     return {
         done,
         total: required.length,
         allDone: items.filter(x => x.done).length,
         all: items.length,
-
         percent: required.length
             ? Math.round(done / required.length * 100)
             : 0,
-
         weight: sum(carried),
-
-        unknown: carried.filter(x => !known(x)).length,
-
+        unknown: carried.filter(
+            x => !known(x.weight)
+        ).length,
         parts: [
             sum(carried.filter(x =>
                 x.owner === '個人' &&
-                x.kind === '基礎裝備'
+                x.kind === kinds[0]
             )),
             sum(carried.filter(x =>
                 x.owner === '個人' &&
-                x.kind === '食物及消耗品'
+                x.kind === kinds[1]
             )),
             sum(carried.filter(x =>
                 x.owner === '個人' &&
-                x.kind === '飲用水'
+                x.kind === kinds[2]
             )),
             sum(carried.filter(x =>
                 x.owner === '團體公裝'
@@ -209,30 +205,27 @@ const kg = g =>
     `${Number((g / 1000).toFixed(3))} kg`;
 
 function info(items) {
-
     const s = stats(items);
 
     return `
         <p>
-            必要項目：${s.done} / ${s.total}
+            必要項目：${s.done}/${s.total}
             （${s.percent}%）
-            ｜全部已準備：${s.allDone} / ${s.all}
+            ｜全部已準備：${s.allDone}/${s.all}
         </p>
 
-        <progress
-            max="100"
+        <progress max="100"
             value="${s.percent}"
             style="width:100%">
         </progress>
 
-        <p>
-            已知背包重量：${kg(s.weight)}
-            ${s.unknown
-                ? `（另有 ${s.unknown} 項重量未填）`
-                : ''}
-        </p>
+        <h3>已知背包重量：${kg(s.weight)}</h3>
 
-        <p>
+        ${s.unknown
+            ? `<p>另有 ${s.unknown} 項重量未填</p>`
+            : ''}
+
+        <p style="font-size:13px">
             基礎裝備：${kg(s.parts[0])}
             ｜食物及消耗品：${kg(s.parts[1])}
             ｜飲用水：${kg(s.parts[2])}
@@ -242,7 +235,6 @@ function info(items) {
 }
 
 export function preparationSummary(plan) {
-
     const a = plan.preparation;
 
     if (!Array.isArray(a) || !a.length) {
@@ -258,14 +250,12 @@ export function preparationSummary(plan) {
             ${info(a)}
 
             ${groups.map(g => {
-
                 const rows = a.filter(
                     x => x.category === g
                 );
 
                 return rows.length ? `
                     <details>
-
                         <summary>
                             ${esc(g)}
                             （${rows.filter(
@@ -279,15 +269,12 @@ export function preparationSummary(plan) {
                                 ${esc(x.name)}
                                 × ${esc(x.quantity)}
                                 ｜${x.required
-                                    ? '必要'
-                                    : '選用'}
+                                    ? '必要' : '選用'}
                                 ｜${esc(x.owner)}
                             </p>
                         `).join('')}
-
                     </details>
                 ` : '';
-
             }).join('')}
 
         </article>
@@ -299,12 +286,16 @@ export function renderPreparation(
     plan,
     options = {}
 ) {
-
-    let draft = JSON.parse(JSON.stringify(
+    let draft = clone(
         Array.isArray(plan.preparation)
-            ? plan.preparation
-            : []
-    ));
+            ? plan.preparation : []
+    );
+
+    let editing = null;
+    let selectedPreset = '';
+    let selectedTemplate = '0';
+    let catalogRows = [];
+    let selectedCatalog = null;
 
     const others = (options.plans || []).filter(p =>
         p.id !== plan.id &&
@@ -312,845 +303,921 @@ export function renderPreparation(
         p.preparation.length
     );
 
-    const select = (key, values, value) => `
-        <select data-key="${key}">
+    const $ = selector =>
+        target.querySelector(selector);
 
-            ${values.map(v => `
-                <option
-                    ${v === value ? 'selected' : ''}
-                    value="${esc(v)}">
-                    ${esc(v)}
-                </option>
-            `).join('')}
+    const opts = (values, selected) =>
+        values.map(v => `
+            <option value="${esc(v)}"
+                ${v === selected ? 'selected' : ''}>
+                ${esc(v)}
+            </option>
+        `).join('');
 
-        </select>
-    `;
-
-    const input = (
-        key,
-        value,
-        type = 'text',
-        extra = ''
-    ) => `
-        <input
-            data-key="${key}"
-            type="${type}"
-            value="${esc(value)}"
-            ${extra}>
-    `;
-
-    const check = (key, value, label) => `
-        <label>
-            <input
-                type="checkbox"
-                data-key="${key}"
-                ${value ? 'checked' : ''}>
+    const button = (id, label, primary = false) => `
+        <button type="button"
+            id="${id}"
+            class="${primary
+                ? 'primary-button'
+                : 'secondary-button'}">
             ${label}
-        </label>
+        </button>
     `;
 
-    const valid = () => {
+    function action(fn) {
+        try {
+            fn();
+        } catch (error) {
+            alert('操作失敗：' + error.message);
+        }
+    }
 
-        if (!target.querySelector('form')
-            .reportValidity()) {
-            return false;
+    function validItem(x) {
+        if (!norm(x.name)) {
+            throw new Error('請輸入裝備名稱');
         }
 
-        if (draft.some(x =>
-            !x.name.trim() ||
-            !Number.isInteger(Number(x.quantity)) ||
-            Number(x.quantity) < 1 ||
-            (
-                x.weight !== '' &&
-                (
-                    !Number.isFinite(Number(x.weight)) ||
-                    Number(x.weight) < 0
-                )
-            )
-        )) {
-
-            alert('請確認名稱、數量及重量');
-
-            return false;
+        if (
+            !Number.isSafeInteger(Number(x.quantity)) ||
+            Number(x.quantity) < 1
+        ) {
+            throw new Error('數量必須為正整數');
         }
 
-        return true;
-    };
+        if (
+            x.weight != null &&
+            String(x.weight).trim() !== '' &&
+            !known(x.weight)
+        ) {
+            throw new Error('請確認裝備重量');
+        }
+    }
 
-    function draw() {
+    function validDraft() {
+        draft.forEach(validItem);
+    }
 
-        target.innerHTML = `
+    function replaceList(items) {
+        if (
+            draft.length &&
+            !confirm('取代目前行程的裝備清單？')
+        ) return;
 
-            <article class="content-card"
-                style="margin-top:20px">
+        draft = items;
+        editing = null;
+        clearInput();
+        renderList();
+        renderCatalog();
+    }
 
-                <h2>行前準備及裝備清單</h2>
+    target.innerHTML = `
+        <style>
+            .mj-prep-grid {
+                display:grid;
+                grid-template-columns:
+                    minmax(240px, 1fr)
+                    minmax(0, 1.6fr);
+                gap:16px;
+                align-items:start;
+            }
 
-                <h3>${esc(plan.name)}</h3>
+            .mj-prep-fields {
+                display:grid;
+                grid-template-columns:1fr 1fr;
+                gap:10px;
+            }
 
-                <div id="prepStats">
-                    ${info(draft)}
+            .mj-prep-row {
+                display:flex;
+                align-items:center;
+                flex-wrap:wrap;
+                gap:8px;
+                padding:10px 0;
+                border-bottom:1px solid #dce5eb;
+            }
+
+            .mj-prep-row button {
+                width:auto !important;
+                padding:6px 10px;
+                font-size:13px;
+                margin:0;
+            }
+
+            .mj-prep-name {
+                flex:1;
+                min-width:90px;
+                overflow-wrap:anywhere;
+            }
+
+            .mj-prep-name input {
+                width:auto !important;
+                margin-right:6px;
+            }
+
+            .mj-prep-catalog {
+                max-height:360px;
+                overflow-y:auto;
+            }
+
+            .mj-prep-grid label {
+                display:block;
+                margin:6px 0;
+            }
+
+            .mj-prep-grid input:not([type="checkbox"]),
+            .mj-prep-grid select {
+                width:100%;
+                box-sizing:border-box;
+            }
+
+            .mj-prep-actions {
+                display:flex;
+                flex-wrap:wrap;
+                gap:8px;
+                margin:10px 0;
+            }
+
+            .mj-prep-actions button {
+                width:auto !important;
+            }
+
+            @media(max-width:760px) {
+                .mj-prep-grid {
+                    grid-template-columns:1fr;
+                }
+            }
+        </style>
+
+        <article class="content-card">
+
+            <h2>行前準備及裝備清單</h2>
+            <h3>${esc(plan.name)}</h3>
+
+            <div id="prepStats"></div>
+
+            <details open style="margin:12px 0">
+                <summary>裝備範本</summary>
+
+                <label>系統預設範本</label>
+
+                <select id="prepTemplate">
+                    ${templates.map((v, i) => `
+                        <option value="${i}">
+                            ${esc(v)}
+                        </option>
+                    `).join('')}
+                </select>
+
+                <div class="mj-prep-actions">
+                    ${button('prepApply', '套用系統範本')}
                 </div>
 
-                <p>
-                    範本僅供起始參考，
-                    請依天氣、路線及住宿條件調整。
-                    重量為自己實際背負的數量；
-                    穿戴裝備可取消計入背包。
-                </p>
+                <label>我的常用範本</label>
+                <select id="prepPersonalPreset"></select>
 
-                <div class="form-group">
+                <div class="mj-prep-actions">
+                    ${button('prepLoadPreset', '套用')}
+                    ${button('prepSavePreset', '另存新範本')}
+                    ${button('prepUpdatePreset', '更新')}
+                    ${button('prepDeletePreset', '刪除')}
+                </div>
 
-                    <label>清單範本</label>
+                ${others.length ? `
+                    <label>複製其他行程</label>
 
-                    <select id="prepTemplate">
-
-                        ${templates.map((v, i) => `
+                    <select id="prepSource">
+                        ${others.map((p, i) => `
                             <option value="${i}">
-                                ${v}
+                                ${esc(p.name)}
+                                ｜${esc(p.startDate)}
                             </option>
                         `).join('')}
-
                     </select>
 
-                    <button
-                        type="button"
-                        id="prepApply"
-                        class="secondary-button">
-                        套用範本（取代清單）
-                    </button>
-
-                </div>
-
-                <section class="content-card"
-                    style="margin:16px 0">
-
-                    <h3>我的常用裝備</h3>
-
-                    <p>
-                        裝備重量只需設定一次，
-                        日後套用範本即可自動帶入。
-                    </p>
-
-                    <div class="form-actions">
-
-                        <button
-                            type="button"
-                            id="prepRememberWeights"
-                            class="secondary-button">
-                            記住本次裝備重量
-                        </button>
-
-                        <button
-                            type="button"
-                            id="prepApplyWeights"
-                            class="secondary-button">
-                            帶入已記憶重量
-                        </button>
-
+                    <div class="mj-prep-actions">
+                        ${button('prepCopy', '複製清單')}
                     </div>
+                ` : ''}
+            </details>
 
-                    <details style="margin:12px 0">
+            <div class="mj-prep-grid">
 
-                        <summary>管理已記憶重量</summary>
+                <section class="content-card">
 
-                        <div id="prepWeightList"></div>
+                    <h3 id="prepEditorTitle">
+                        快速新增裝備
+                    </h3>
 
-                    </details>
+                    <form id="prepQuickForm">
 
-                    <h3>我的常用範本</h3>
+                        <label>
+                            裝備名稱
+                            <input id="prepName"
+                                required
+                                autocomplete="off"
+                                placeholder="例如：登山杖">
+                        </label>
 
-                    <select id="prepPersonalPreset"
-                        style="width:100%">
+                        <div class="mj-prep-fields">
 
-                        <option value="">
-                            請選擇常用範本
-                        </option>
+                            <label>
+                                單件重量（g）
+                                <input id="prepWeight"
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    placeholder="選填">
+                            </label>
 
-                    </select>
+                            <label>
+                                數量
+                                <input id="prepQty"
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value="1"
+                                    required>
+                            </label>
 
-                    <div class="form-actions"
-                        style="margin:12px 0">
+                        </div>
 
-                        <button
-                            type="button"
-                            id="prepLoadPreset"
-                            class="primary-button">
-                            套用常用範本
-                        </button>
+                        <details id="prepAdvanced">
 
-                        <button
-                            type="button"
-                            id="prepSavePreset"
-                            class="secondary-button">
-                            儲存為新範本
-                        </button>
+                            <summary>進階設定</summary>
 
-                        <button
-                            type="button"
-                            id="prepUpdatePreset"
-                            class="secondary-button">
-                            更新所選範本
-                        </button>
+                            <label>
+                                分類
+                                <select id="prepCategory">
+                                    ${opts(groups, '其他')}
+                                </select>
+                            </label>
 
-                        <button
-                            type="button"
-                            id="prepDeletePreset"
-                            class="secondary-button">
-                            刪除所選範本
-                        </button>
+                            <label>
+                                重量類型
+                                <select id="prepKind">
+                                    ${opts(kinds, kinds[0])}
+                                </select>
+                            </label>
 
-                    </div>
+                            <label>
+                                分配
+                                <select id="prepOwner">
+                                    ${opts(
+                                        ['個人', '團體公裝'],
+                                        '個人'
+                                    )}
+                                </select>
+                            </label>
+
+                            <label>
+                                <input type="checkbox"
+                                    id="prepRequired"
+                                    checked>
+                                必要項目
+                            </label>
+
+                            <label>
+                                <input type="checkbox"
+                                    id="prepCarried"
+                                    checked>
+                                計入背包重量
+                            </label>
+
+                            <label>
+                                備註
+                                <input id="prepNotes">
+                            </label>
+
+                        </details>
+
+                        <div class="mj-prep-actions">
+
+                            <button type="submit"
+                                id="prepAdd"
+                                class="primary-button">
+                                ＋ 新增裝備
+                            </button>
+
+                            ${button(
+                                'prepClear',
+                                '清除／取消編輯'
+                            )}
+
+                        </div>
+
+                    </form>
+
+                    <hr>
+
+                    <h3>常用裝備紀錄</h3>
 
                     <p style="font-size:13px">
-                        常用範本與裝備重量儲存在目前瀏覽器，
-                        不會修改其他已儲存的登山行程。
+                        輸入名稱即可搜尋。
+                        點擊加入可直接放入本次清單。
                     </p>
+
+                    <input id="prepSearch"
+                        placeholder="搜尋曾建立的裝備">
+
+                    <div id="prepCatalog"
+                        class="mj-prep-catalog">
+                    </div>
 
                 </section>
 
+                <section class="content-card">
 
-                ${others.length ? `
+                    <h3>本次行程裝備</h3>
 
-                    <div class="form-group">
+                    <div id="prepList"></div>
 
-                        <label>複製其他行程</label>
+                    <div class="mj-prep-actions">
+                        ${button(
+                            'prepRemember',
+                            '記住本次裝備重量'
+                        )}
 
-                        <select id="prepSource">
+                        ${button(
+                            'prepApplyWeights',
+                            '補入已記憶重量'
+                        )}
 
-                            ${others.map((p, i) => `
-                                <option value="${i}">
-                                    ${esc(p.name)}
-                                    ｜${esc(p.startDate)}
-                                </option>
-                            `).join('')}
-
-                        </select>
-
-                        <button
-                            type="button"
-                            id="prepCopy"
-                            class="secondary-button">
-                            複製清單（取代清單）
-                        </button>
-
+                        ${button(
+                            'prepReset',
+                            '重設勾選'
+                        )}
                     </div>
 
-                ` : ''}
+                </section>
 
-                <form id="prepForm">
+            </div>
 
-                    ${groups.map(g => `
+            <p style="font-size:13px">
+                常用裝備會儲存在目前瀏覽器。
+                食物、飲水、公裝及行前確認不會
+                自動記憶為個人基礎裝備。
+            </p>
 
-                        <section class="content-card"
-                            style="margin:12px 0">
+            <div class="mj-prep-actions">
+                ${button(
+                    'prepSave',
+                    '儲存行前準備',
+                    true
+                )}
 
-                            <h3>${g}</h3>
+                ${button('prepCancel', '取消')}
+            </div>
 
-                            ${draft.map((x, i) =>
-                                x.category !== g
-                                ? ''
-                                : `
+        </article>
+    `;
 
-                                <div
-                                    data-index="${i}"
-                                    class="content-card"
-                                    style="margin:8px 0">
+    function clearInput() {
+        editing = null;
+        selectedCatalog = null;
 
-                                    <div class="form-group">
+        $('#prepQuickForm').reset();
 
-                                        ${check(
-                                            'done',
-                                            x.done,
-                                            '已準備'
-                                        )}
+        $('#prepCategory').value = '其他';
+        $('#prepAdvanced').open = false;
 
-                                        ${check(
-                                            'required',
-                                            x.required,
-                                            '必要項目'
-                                        )}
+        $('#prepEditorTitle').textContent =
+            '快速新增裝備';
 
-                                    </div>
-
-                                    <label>
-                                        名稱
-                                        ${input(
-                                            'name',
-                                            x.name,
-                                            'text',
-                                            'required'
-                                        )}
-                                    </label>
-
-                                    <label>
-                                        分類
-                                        ${select(
-                                            'category',
-                                            groups,
-                                            x.category
-                                        )}
-                                    </label>
-
-                                    <label>
-                                        重量類型
-                                        ${select(
-                                            'kind',
-                                            kinds,
-                                            x.kind
-                                        )}
-                                    </label>
-
-                                    <label>
-                                        分配
-                                        ${select(
-                                            'owner',
-                                            [
-                                                '個人',
-                                                '團體公裝'
-                                            ],
-                                            x.owner
-                                        )}
-                                    </label>
-
-                                    <label>
-                                        數量
-                                        ${input(
-                                            'quantity',
-                                            x.quantity,
-                                            'number',
-                                            'min="1" step="1" required'
-                                        )}
-                                    </label>
-
-                                    <label>
-                                        單件重量（g）
-                                        ${input(
-                                            'weight',
-                                            x.weight,
-                                            'number',
-                                            'min="0" step="any"'
-                                        )}
-                                    </label>
-
-                                    <p>
-                                        ${check(
-                                            'carried',
-                                            x.carried,
-                                            '計入背包重量'
-                                        )}
-                                    </p>
-
-                                    <label>
-                                        備註
-                                        ${input(
-                                            'notes',
-                                            x.notes
-                                        )}
-                                    </label>
-
-                                    <button
-                                        type="button"
-                                        data-remove="${i}"
-                                        class="secondary-button">
-                                        刪除項目
-                                    </button>
-
-                                </div>
-
-                            `).join('')}
-
-                            <button
-                                type="button"
-                                data-add="${g}"
-                                class="secondary-button">
-                                ＋ 新增項目
-                            </button>
-
-                        </section>
-
-                    `).join('')}
-
-                    <div class="form-actions">
-
-                        <button
-                            type="submit"
-                            class="primary-button">
-                            儲存行前準備
-                        </button>
-
-                        <button
-                            type="button"
-                            id="prepCancel"
-                            class="secondary-button">
-                            取消
-                        </button>
-
-                        <button
-                            type="button"
-                            id="prepReset"
-                            class="secondary-button">
-                            重設勾選進度
-                        </button>
-
-                    </div>
-
-                </form>
-
-            </article>
-        `;
-
-        const form = target.querySelector('form');
-
-        form.addEventListener('input', e => {
-
-            const el = e.target;
-            const k = el.dataset.key;
-
-            if (!k) return;
-
-            const x = draft[Number(
-                el.closest('[data-index]').dataset.index
-            )];
-
-            x[k] = el.type === 'checkbox'
-                ? el.checked
-                : el.value;
-
-            target.querySelector('#prepStats')
-                .innerHTML = info(draft);
-        });
-
-        form.addEventListener('change', e => {
-
-            if (e.target.dataset.key === 'category') {
-                draw();
-            }
-        });
-
-        form.querySelectorAll('[data-add]')
-            .forEach(b => b.onclick = () => {
-
-                draft.push(make(
-                    '',
-                    b.dataset.add,
-                    b.dataset.add === '行前確認'
-                        ? '行前確認'
-                        : '基礎裝備'
-                ));
-
-                draw();
-            });
-
-        form.querySelectorAll('[data-remove]')
-            .forEach(b => b.onclick = () => {
-
-                if (confirm('刪除此項目？')) {
-
-                    draft.splice(
-                        Number(b.dataset.remove),
-                        1
-                    );
-
-                    draw();
-                }
-            });
-
-        target.querySelector('#prepApply')
-            .onclick = () => {
-
-                if (
-                    !draft.length ||
-                    confirm('取代目前清單？')
-                ) {
-
-                   try {
-
-    draft = applyRememberedWeights(
-        template(Number(
-            target.querySelector(
-                '#prepTemplate'
-            ).value
-        ))
-    );
-
-} catch (error) {
-
-    alert(
-        '無法帶入裝備重量：' +
-        error.message
-    );
-
-    return;
-}
-
-                    draw();
-                }
-            };
-
-        /* STEP 08-3 個人裝備及常用範本 */
-
-        const presetSelect = target.querySelector(
-            '#prepPersonalPreset'
-        );
-
-        const weightList = target.querySelector(
-            '#prepWeightList'
-        );
-
-        function gearAction(action) {
-
-            try {
-
-                action();
-
-            } catch (error) {
-
-                alert(
-                    '裝備設定操作失敗：' +
-                    error.message
-                );
-            }
-        }
-
-        function refreshGearSettings(
-            selectedId = ''
-        ) {
-
-            const presets = getGearPresets();
-
-            presetSelect.replaceChildren();
-
-            const placeholder =
-                document.createElement('option');
-
-            placeholder.value = '';
-            placeholder.textContent =
-                '請選擇常用範本';
-
-            presetSelect.append(placeholder);
-
-            for (const preset of presets) {
-
-                const option =
-                    document.createElement('option');
-
-                option.value = preset.id;
-
-                option.textContent =
-                    `${preset.name}（${preset.items.length} 項）`;
-
-                presetSelect.append(option);
-            }
-
-            presetSelect.value = selectedId;
-
-            const weights = getRememberedWeights();
-
-            weightList.replaceChildren();
-
-            if (!weights.length) {
-
-                weightList.textContent =
-                    '尚未記憶任何裝備重量。';
-
-                return;
-            }
-
-            for (const item of weights) {
-
-                const row =
-                    document.createElement('div');
-
-                row.style.display = 'flex';
-
-                row.style.alignItems = 'center';
-
-                row.style.justifyContent =
-                    'space-between';
-
-                row.style.gap = '12px';
-
-                row.style.margin = '8px 0';
-
-                const text =
-                    document.createElement('span');
-
-                text.textContent =
-                    `${item.name}｜${item.weight} g`;
-
-                const remove =
-                    document.createElement('button');
-
-                remove.type = 'button';
-
-                remove.className =
-                    'secondary-button';
-
-                remove.textContent = '移除';
-
-                remove.onclick = () => gearAction(() => {
-
-                    if (!confirm(
-                        `移除「${item.name}」的重量記憶？`
-                    )) return;
-
-                    forgetGearWeight(item.name);
-
-                    refreshGearSettings(
-                        presetSelect.value
-                    );
-                });
-
-                row.append(text, remove);
-
-                weightList.append(row);
-            }
-        }
-
-        /* 記住裝備重量 */
-
-        target.querySelector(
-            '#prepRememberWeights'
-        ).onclick = () => gearAction(() => {
-
-            if (!valid()) return;
-
-            if (!confirm(
-                '將本次基礎裝備重量儲存為常用重量？同名裝備的舊重量將被更新。'
-            )) return;
-
-            const count = rememberGearWeights(
-                draft.filter(
-                    item => item.owner === '個人'
-                )
-            );
-
-            refreshGearSettings(
-                presetSelect.value
-            );
-
-            alert(
-                `已記住 ${count} 項裝備重量`
-            );
-        });
-
-        /* 帶入已記憶重量 */
-
-        target.querySelector(
-            '#prepApplyWeights'
-        ).onclick = () => gearAction(() => {
-
-            if (!confirm(
-                '帶入已記憶重量？只會補入個人基礎裝備尚未填寫的重量。'
-            )) return;
-
-            draft = draft.map(item => {
-
-                if (item.owner !== '個人') {
-                    return item;
-                }
-
-                return applyRememberedWeights(
-                    [item],
-                    false
-                )[0];
-            });
-
-            draw();
-        });
-
-        /* 套用個人範本 */
-
-        target.querySelector(
-            '#prepLoadPreset'
-        ).onclick = () => gearAction(() => {
-
-            const id = presetSelect.value;
-
-            if (!id) {
-
-                alert('請先選擇常用範本');
-
-                return;
-            }
-
-            if (
-                draft.length &&
-                !confirm('取代目前清單？')
-            ) return;
-
-            draft = loadGearPreset(id);
-
-            draw();
-        });
-
-        /* 儲存為新範本 */
-
-        target.querySelector(
-            '#prepSavePreset'
-        ).onclick = () => gearAction(() => {
-
-            if (!valid()) return;
-
-            const name = prompt(
-                '請輸入常用範本名稱',
-                '我的常用登山裝備'
-            );
-
-            if (
-                name === null ||
-                !name.trim()
-            ) return;
-
-            const preset = saveGearPreset(
-                name,
-                draft
-            );
-
-            refreshGearSettings(preset.id);
-
-            alert('常用範本已儲存');
-        });
-
-        /* 更新既有範本 */
-
-        target.querySelector(
-            '#prepUpdatePreset'
-        ).onclick = () => gearAction(() => {
-
-            const id = presetSelect.value;
-
-            if (!id) {
-
-                alert('請先選擇要更新的範本');
-
-                return;
-            }
-
-            if (!valid()) return;
-
-            const preset = getGearPresets().find(
-                item => item.id === id
-            );
-
-            if (!preset) {
-                throw new Error('找不到範本');
-            }
-
-            const name = prompt(
-                '確認或修改範本名稱',
-                preset.name
-            );
-
-            if (
-                name === null ||
-                !name.trim()
-            ) return;
-
-            if (!confirm(
-                '以目前清單更新所選範本？'
-            )) return;
-
-            saveGearPreset(
-                name,
-                draft,
-                id
-            );
-
-            refreshGearSettings(id);
-
-            alert('常用範本已更新');
-        });
-
-        /* 刪除個人範本 */
-
-        target.querySelector(
-            '#prepDeletePreset'
-        ).onclick = () => gearAction(() => {
-
-            const id = presetSelect.value;
-
-            if (!id) {
-
-                alert('請先選擇要刪除的範本');
-
-                return;
-            }
-
-            if (!confirm(
-                '確定刪除此常用範本？不會刪除已建立的登山行程。'
-            )) return;
-
-            deleteGearPreset(id);
-
-            refreshGearSettings();
-
-            alert('常用範本已刪除');
-        });
-
-        gearAction(() => refreshGearSettings());
-
-
-        const copy = target.querySelector('#prepCopy');
-
-        if (copy) {
-
-            copy.onclick = () => {
-
-                if (
-                    !draft.length ||
-                    confirm('取代目前清單？')
-                ) {
-
-                    draft = others[Number(
-                        target.querySelector(
-                            '#prepSource'
-                        ).value
-                    )].preparation.map(x => ({
-                        ...x,
-                        id: crypto.randomUUID(),
-                        done: false
-                    }));
-
-                    draw();
-                }
-            };
-        }
-
-        target.querySelector('#prepReset')
-            .onclick = () => {
-
-                if (confirm('清除所有已準備勾選？')) {
-
-                    draft.forEach(x => x.done = false);
-
-                    draw();
-                }
-            };
-
-        target.querySelector('#prepCancel')
-            .onclick = () => {
-
-                if (confirm('取消未儲存變更？')) {
-                    options.onCancel?.();
-                }
-            };
-
-        form.onsubmit = e => {
-
-            e.preventDefault();
-
-            if (valid()) {
-
-                options.onSave?.(
-                    JSON.parse(JSON.stringify(draft))
-                );
-            }
-        };
+        $('#prepAdd').textContent = '＋ 新增裝備';
     }
 
-    draw();
+    function fillInput(item) {
+        $('#prepName').value = item.name;
+        $('#prepWeight').value = item.weight ?? '';
+        $('#prepQty').value = item.quantity || 1;
+
+        $('#prepCategory').value =
+            groups.includes(item.category)
+                ? item.category : '其他';
+
+        $('#prepKind').value =
+            kinds.includes(item.kind)
+                ? item.kind : kinds[0];
+
+        $('#prepOwner').value =
+            item.owner || '個人';
+
+        $('#prepRequired').checked =
+            item.required !== false;
+
+        $('#prepCarried').checked =
+            item.carried !== false;
+
+        $('#prepNotes').value = item.notes || '';
+    }
+
+    function renderList() {
+        $('#prepStats').innerHTML = info(draft);
+
+        const list = $('#prepList');
+
+        if (!draft.length) {
+            list.innerHTML = `
+                <p>尚未新增裝備。</p>
+                <p>請使用快速新增或套用範本。</p>
+            `;
+            return;
+        }
+
+        list.innerHTML = groups.map(g => {
+            const rows = draft.map((x, i) => ({
+                x, i
+            })).filter(({ x }) =>
+                (groups.includes(x.category)
+                    ? x.category : '其他') === g
+            );
+
+            if (!rows.length) return '';
+
+            return `
+                <h4 style="margin:16px 0 4px">
+                    ${esc(g)}（${rows.length}）
+                </h4>
+
+                ${rows.map(({ x, i }) => `
+                    <div class="mj-prep-row">
+
+                        <label class="mj-prep-name"
+                            style="${x.done
+                                ? 'text-decoration:line-through;opacity:.65'
+                                : ''}">
+
+                            <input type="checkbox"
+                                data-done="${i}"
+                                ${x.done ? 'checked' : ''}>
+
+                            ${esc(x.name)}
+
+                        </label>
+
+                        <span style="font-size:13px">
+                            ×${esc(x.quantity)}
+                        </span>
+
+                        <span style="font-size:13px">
+                            ${x.kind === kinds[3]
+                                ? '確認事項'
+                                : known(x.weight)
+                                    ? `${Number(x.weight) *
+                                        Number(x.quantity)} g`
+                                    : '未填重量'}
+                        </span>
+
+                        ${!x.carried &&
+                            x.kind !== kinds[3]
+                            ? '<small>不計重</small>'
+                            : ''}
+
+                        ${x.owner === '團體公裝'
+                            ? '<small>公裝</small>'
+                            : ''}
+
+                        <button type="button"
+                            data-edit="${i}"
+                            class="secondary-button">
+                            編輯
+                        </button>
+
+                        <button type="button"
+                            data-remove="${i}"
+                            class="secondary-button">
+                            移除
+                        </button>
+
+                    </div>
+                `).join('')}
+            `;
+        }).join('');
+
+        list.querySelectorAll('[data-done]')
+            .forEach(el => el.onchange = () => {
+                draft[Number(el.dataset.done)].done =
+                    el.checked;
+
+                renderList();
+            });
+
+        list.querySelectorAll('[data-edit]')
+            .forEach(el => el.onclick = () => {
+                const item =
+                    draft[Number(el.dataset.edit)];
+
+                editing = item.id;
+                selectedCatalog = null;
+
+                fillInput(item);
+
+                $('#prepEditorTitle').textContent =
+                    '編輯裝備';
+
+                $('#prepAdd').textContent =
+                    '儲存修改';
+
+                $('#prepName').focus();
+            });
+
+        list.querySelectorAll('[data-remove]')
+            .forEach(el => el.onclick = () => {
+                const i = Number(el.dataset.remove);
+
+                if (!confirm(
+                    `移除「${draft[i].name}」？`
+                )) return;
+
+                if (editing === draft[i].id) {
+                    clearInput();
+                }
+
+                draft.splice(i, 1);
+
+                renderList();
+                renderCatalog();
+            });
+    }
+
+    function renderCatalog() {
+        const keyword =
+            $('#prepSearch').value.trim() ||
+            $('#prepName').value.trim();
+
+        catalogRows = getGearCatalog(keyword);
+
+        const box = $('#prepCatalog');
+
+        if (!catalogRows.length) {
+            box.innerHTML =
+                '<p>沒有符合的常用裝備，可直接新增。</p>';
+            return;
+        }
+
+        box.innerHTML = catalogRows.map((x, i) => {
+            const exists = draft.some(item =>
+                norm(item.name) === norm(x.name) &&
+                item.owner === '個人'
+            );
+
+            return `
+                <div class="mj-prep-row">
+
+                    <span class="mj-prep-name">
+                        ${esc(x.name)}
+                        <small>
+                            ${known(x.weight)
+                                ? `${x.weight} g`
+                                : '未填重量'}
+                        </small>
+                    </span>
+
+                    <button type="button"
+                        data-pick="${i}"
+                        class="secondary-button">
+                        帶入
+                    </button>
+
+                    <button type="button"
+                        data-use="${i}"
+                        class="secondary-button"
+                        ${exists ? 'disabled' : ''}>
+                        ${exists ? '已加入' : '＋ 加入'}
+                    </button>
+
+                    <button type="button"
+                        data-forget="${i}"
+                        class="secondary-button">
+                        刪除紀錄
+                    </button>
+
+                </div>
+            `;
+        }).join('');
+
+        box.querySelectorAll('[data-pick]')
+            .forEach(el => el.onclick = () => {
+                clearInput();
+
+                selectedCatalog = clone(
+                    catalogRows[Number(el.dataset.pick)]
+                );
+
+                fillInput(selectedCatalog);
+            });
+
+        box.querySelectorAll('[data-use]')
+            .forEach(el => el.onclick = () => action(() => {
+                const item = clone(
+                    catalogRows[Number(el.dataset.use)]
+                );
+
+                if (draft.some(x =>
+                    norm(x.name) === norm(item.name) &&
+                    x.owner === '個人'
+                )) return;
+
+                draft.push({
+                    ...make(),
+                    ...item,
+                    id: crypto.randomUUID(),
+                    done: false
+                });
+
+                renderList();
+                renderCatalog();
+            }));
+
+        box.querySelectorAll('[data-forget]')
+            .forEach(el => el.onclick = () => action(() => {
+                const item =
+                    catalogRows[Number(el.dataset.forget)];
+
+                if (!confirm(
+                    `刪除「${item.name}」的常用紀錄？` +
+                    '既有行程不會受到影響。'
+                )) return;
+
+                forgetGearItem(item.name);
+                renderCatalog();
+            }));
+    }
+
+    function refreshPresets() {
+        const presets = getGearPresets();
+
+        $('#prepPersonalPreset').innerHTML = `
+            <option value="">請選擇常用範本</option>
+
+            ${presets.map(x => `
+                <option value="${esc(x.id)}">
+                    ${esc(x.name)}
+                    （${x.items.length} 項）
+                </option>
+            `).join('')}
+        `;
+
+        $('#prepPersonalPreset').value =
+            selectedPreset;
+    }
+
+    $('#prepName').oninput = () => action(() => {
+        renderCatalog();
+    });
+
+    $('#prepSearch').oninput = () => action(() => {
+        renderCatalog();
+    });
+
+    $('#prepKind').onchange = () => {
+        if ($('#prepKind').value === kinds[3]) {
+            $('#prepCategory').value = '行前確認';
+            $('#prepCarried').checked = false;
+        }
+    };
+
+    $('#prepClear').onclick = () => action(() => {
+        clearInput();
+        renderCatalog();
+    });
+
+    $('#prepQuickForm').onsubmit = e => {
+        e.preventDefault();
+
+        action(() => {
+            const old = editing
+                ? draft.find(x => x.id === editing)
+                : null;
+
+            const item = {
+                ...(old || make()),
+                name: $('#prepName').value.trim(),
+                weight: $('#prepWeight').value === ''
+                    ? ''
+                    : Number($('#prepWeight').value),
+                quantity: Number($('#prepQty').value),
+                category: $('#prepCategory').value,
+                kind: $('#prepKind').value,
+                owner: $('#prepOwner').value,
+                required: $('#prepRequired').checked,
+                carried: $('#prepCarried').checked,
+                notes: $('#prepNotes').value
+            };
+
+            if (item.kind === kinds[3]) {
+                item.carried = false;
+                item.weight = '';
+            }
+
+            validItem(item);
+
+            const duplicate = draft.find(x =>
+                x.id !== item.id &&
+                norm(x.name) === norm(item.name) &&
+                x.owner === item.owner
+            );
+
+            if (duplicate) {
+                throw new Error(
+                    '本次清單已有同名裝備，請直接編輯數量'
+                );
+            }
+
+            if (!old && item.owner === '個人' &&
+                item.kind === kinds[0]) {
+
+                const saved = getGearCatalog().find(
+                    x => norm(x.name) === norm(item.name)
+                );
+
+                if (
+                    saved &&
+                    known(saved.weight) &&
+                    known(item.weight) &&
+                    Number(saved.weight) !==
+                        Number(item.weight)
+                ) {
+                    if (confirm(
+                        '此裝備已有不同的常用重量，' +
+                        '是否更新常用紀錄？'
+                    )) {
+                        rememberGearItem(item);
+                    }
+                } else {
+                    rememberGearItem(item);
+                }
+            }
+
+            if (old) {
+                draft = draft.map(x =>
+                    x.id === old.id ? item : x
+                );
+            } else {
+                draft.push(item);
+            }
+
+            clearInput();
+            $('#prepSearch').value = '';
+
+            renderList();
+            renderCatalog();
+
+            $('#prepName').focus();
+        });
+    };
+
+    $('#prepTemplate').onchange = e => {
+        selectedTemplate = e.target.value;
+    };
+
+    $('#prepApply').onclick = () => action(() => {
+        replaceList(
+            applyRememberedWeights(
+                template(Number(selectedTemplate))
+            )
+        );
+    });
+
+    $('#prepPersonalPreset').onchange = e => {
+        selectedPreset = e.target.value;
+    };
+
+    $('#prepLoadPreset').onclick = () => action(() => {
+        if (!selectedPreset) {
+            throw new Error('請先選擇常用範本');
+        }
+
+        replaceList(loadGearPreset(selectedPreset));
+    });
+
+    $('#prepSavePreset').onclick = () => action(() => {
+        validDraft();
+
+        const name = prompt('請輸入常用範本名稱');
+
+        if (!name?.trim()) return;
+
+        const preset = saveGearPreset(name, draft);
+
+        selectedPreset = preset.id;
+        refreshPresets();
+
+        alert('常用範本已儲存');
+    });
+
+    $('#prepUpdatePreset').onclick = () => action(() => {
+        if (!selectedPreset) {
+            throw new Error('請先選擇常用範本');
+        }
+
+        validDraft();
+
+        const old = getGearPresets().find(
+            x => x.id === selectedPreset
+        );
+
+        if (!old) {
+            throw new Error('找不到指定範本');
+        }
+
+        const name = prompt(
+            '確認或修改範本名稱',
+            old.name
+        );
+
+        if (!name?.trim()) return;
+
+        if (!confirm('以目前清單更新範本？')) return;
+
+        saveGearPreset(name, draft, selectedPreset);
+
+        refreshPresets();
+
+        alert('範本已更新');
+    });
+
+    $('#prepDeletePreset').onclick = () => action(() => {
+        if (!selectedPreset) {
+            throw new Error('請先選擇常用範本');
+        }
+
+        if (!confirm('刪除所選範本？')) return;
+
+        deleteGearPreset(selectedPreset);
+
+        selectedPreset = '';
+        refreshPresets();
+    });
+
+    if ($('#prepCopy')) {
+        $('#prepCopy').onclick = () => action(() => {
+            const source =
+                others[Number($('#prepSource').value)];
+
+            replaceList(
+                clone(source.preparation).map(x => ({
+                    ...x,
+                    id: crypto.randomUUID(),
+                    done: false
+                }))
+            );
+        });
+    }
+
+    $('#prepRemember').onclick = () => action(() => {
+        validDraft();
+
+        if (!confirm(
+            '將本次個人基礎裝備重量記為常用重量？'
+        )) return;
+
+        const count = rememberGearWeights(draft);
+
+        renderCatalog();
+
+        alert(`已記住 ${count} 項裝備重量`);
+    });
+
+    $('#prepApplyWeights').onclick = () => action(() => {
+        draft = applyRememberedWeights(draft, false);
+        renderList();
+    });
+
+    $('#prepReset').onclick = () => {
+        if (!confirm('重設全部準備進度？')) return;
+
+        draft.forEach(x => x.done = false);
+        renderList();
+    };
+
+    $('#prepSave').onclick = () => action(() => {
+        if (
+            editing !== null ||
+            $('#prepName').value.trim()
+        ) {
+            throw new Error(
+                '尚有未完成的裝備輸入，請先新增、儲存修改或清除'
+            );
+        }
+
+        validDraft();
+
+        options.onSave?.(clone(draft));
+    });
+
+    $('#prepCancel').onclick = () => {
+        if (confirm(
+            '取消本次行程清單的未儲存變更？' +
+            '已建立的常用裝備及範本仍會保留。'
+        )) {
+            options.onCancel?.();
+        }
+    };
+
+    renderList();
+    action(() => refreshPresets());
+    action(() => renderCatalog());
 
     target.scrollIntoView({
         behavior: 'smooth',
