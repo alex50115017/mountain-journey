@@ -49,6 +49,16 @@ const databases = {
 
 let activeMode = 'private';
 
+/* STEP 06-3-D-4-4 初始化狀態 */
+
+let initializationPromise = null;
+
+let publicLoadError = null;
+
+let privateLoadError = null;
+
+let initializing = false;
+
 /* 資料庫模式 */
 
 export function getRouteMode() {
@@ -75,11 +85,19 @@ export function setRouteMode(mode) {
     return getRoutes();
 }
 
+
 export function getRouteDatabaseStatus() {
 
     return {
 
         activeMode,
+
+        initializing,
+
+        publicLoadError,
+
+        privateLoadError,
+
 
         private: {
 
@@ -926,6 +944,175 @@ export function restoreRoutes() {
 
     return getRoutes();
 }
+
+/* STEP 06-3-D-4-4
+   公開資料庫自動載入及模式記憶 */
+
+export function initializeRoutes(
+    { retry = false } = {}
+) {
+
+    if (initializing && initializationPromise) {
+
+        return initializationPromise;
+    }
+
+    if (initializationPromise && !retry) {
+
+        return initializationPromise;
+    }
+
+    initializing = true;
+
+    initializationPromise = (async () => {
+
+        publicLoadError = null;
+
+        privateLoadError = null;
+
+        let savedMode = null;
+
+        /* 還原私人資料 */
+
+        try {
+
+            restoreRoutes();
+
+            savedMode =
+                localStorage.getItem(MODE_KEY);
+
+        } catch (error) {
+
+            privateLoadError =
+                error.message || String(error);
+
+            console.warn(
+                '私人路線資料還原失敗：',
+                error
+            );
+        }
+
+        /* 自動載入公開資料 */
+
+        const controller =
+            new AbortController();
+
+        const timeout = setTimeout(
+            () => controller.abort(),
+            8000
+        );
+
+        try {
+
+            const url = new URL(
+                '../data/routes-public.json',
+                import.meta.url
+            );
+
+            const response = await fetch(url, {
+
+                cache: 'no-cache',
+
+                signal: controller.signal
+            });
+
+            if (!response.ok) {
+
+                throw new Error(
+                    `HTTP ${response.status}`
+                );
+            }
+
+            const data = await response.json();
+
+            if (
+                !Array.isArray(data.routes) ||
+                !data.routes.length
+            ) {
+
+                throw new Error(
+                    '公開資料庫沒有有效路線'
+                );
+            }
+
+            /* 沿用既有白名單及授權驗證 */
+
+            loadPublicRouteData(data);
+
+        } catch (error) {
+
+            publicLoadError =
+                error.name === 'AbortError'
+
+                    ? '公開資料載入逾時'
+
+                    : error.message ||
+                      String(error);
+
+            console.warn(
+                '公開路線資料載入失敗：',
+                error
+            );
+
+        } finally {
+
+            clearTimeout(timeout);
+        }
+
+        /* 重新讀取最新模式偏好 */
+
+        try {
+
+            savedMode =
+                localStorage.getItem(MODE_KEY);
+
+        } catch {
+
+            /* 保留原本取得的模式 */
+        }
+
+        const preferredMode =
+
+            ['public', 'private'].includes(
+                savedMode
+            )
+
+                ? savedMode
+
+                : databases.private.routes.length > 0
+
+                    ? 'private'
+
+                    : 'public';
+
+        /* 還原模式，不覆寫原始偏好 */
+
+        if (databases[preferredMode].loaded) {
+
+            activeMode = preferredMode;
+
+        } else if (databases.public.loaded) {
+
+            activeMode = 'public';
+
+        } else {
+
+            activeMode = 'private';
+        }
+
+    })().finally(() => {
+
+        initializing = false;
+
+    }).then(() => {
+
+        return getRouteDatabaseStatus();
+    });
+
+    return initializationPromise;
+}
+
+
 
 /* 取得目前資料庫路線 */
 
