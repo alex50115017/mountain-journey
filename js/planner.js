@@ -1085,9 +1085,74 @@ rows.querySelectorAll('[data-plan-complete]')
 
                         daysMax: route.daysMax ?? null,
 
+                       
                         source: route.source ?? null,
 
+                        routeDatabase:
+                            route.routeDatabase ?? null,
+
+                        dataRights:
+                            route.dataRights ?? null,
+
+                        verificationStatus:
+                            route.verificationStatus ?? null,
+
+                        referenceTimeBasis:
+                            route.referenceTimeBasis ?? null,
+
+                        routeReference: {
+
+                            routeId:
+                                route.routeId ?? null,
+
+                            routeDatabase:
+                                route.routeDatabase ?? null,
+
+                            name:
+                                route.name ?? null,
+
+                            peaks:
+                                route.suggestedPeaks || [],
+
+                            distance:
+                                route.distance ?? null,
+
+                            elevation:
+                                route.elevation ?? null,
+
+                            descent:
+                                route.descent ?? null,
+
+                            daysMin:
+                                route.daysMin ?? null,
+
+                            daysMax:
+                                route.daysMax ?? null,
+
+                            referenceMinHours:
+                                route.referenceMinHours ?? null,
+
+                            referenceMaxHours:
+                                route.referenceMaxHours ?? null,
+
+                            referenceTimeBasis:
+                                route.referenceTimeBasis ?? null,
+
+                            verificationStatus:
+                                route.verificationStatus ?? null,
+
+                            source:
+                                route.source ?? null,
+
+                            dataRights:
+                                route.dataRights ?? null,
+
+                            savedAt:
+                                new Date().toISOString()
+                        },
+
                         dataSource: 'reference'
+
                     });
                 },
 
@@ -1107,26 +1172,366 @@ rows.querySelectorAll('[data-plan-complete]')
         });
     }
 
+    /* STEP 06-3-D-3-3
+       行程資料來源及授權資訊 */
+
+    function routeDatabaseType(plan) {
+
+        if (
+            plan.routeDatabase === 'public' ||
+            plan.routeDatabase === 'private'
+        ) {
+
+            return plan.routeDatabase;
+        }
+
+        if (plan.routeId) {
+
+            return 'legacy';
+        }
+
+        return 'manual';
+    }
+
+    function routeSourceLink(label, raw) {
+
+        if (
+            typeof raw !== 'string' ||
+            !raw.trim()
+        ) return '';
+
+        try {
+
+            const url = new URL(raw);
+
+            if (
+                !['http:', 'https:'].includes(
+                    url.protocol
+                )
+            ) return '';
+
+            return `
+                <p>
+                    <a
+                        href="${esc(url.href)}"
+                        target="_blank"
+                        rel="noopener noreferrer">
+                        ${esc(label)}
+                    </a>
+                </p>
+            `;
+
+        } catch {
+
+            return '';
+        }
+    }
+
+    function routeRightsInfo(plan) {
+
+        const type = routeDatabaseType(plan);
+
+        const labels = {
+
+            public: '官方公開參考資料庫',
+
+            private: '私人研究資料庫',
+
+            legacy: '既有路線資料（來源分類未記錄）',
+
+            manual: '手動新增行程'
+        };
+
+        const notices = {
+
+            public:
+                '官方參考資料，非 GPX 實際紀錄，' +
+                '亦不代表官方背書。',
+
+            private:
+                '私人保存不代表取得公開再利用授權，' +
+                '請遵守原始來源使用條款。',
+
+            legacy:
+                '此行程建立於資料庫分類功能導入前，' +
+                '保留原始資料，不自動重新分類。',
+
+            manual:
+                '此行程未指定資料庫路線。'
+        };
+
+        const sourceUrl =
+            typeof plan.source === 'string'
+
+                ? plan.source
+
+                : plan.source?.url;
+
+        let rightsHtml = '';
+
+        if (type === 'public') {
+
+            const rights = plan.dataRights;
+
+            const fieldLabels = {
+
+                name: '路線名稱',
+                peaks: '包含百岳',
+                trailhead: '起登地點',
+                endpoint: '結束地點',
+                distance: '參考里程',
+                elevation: '累計爬升',
+                descent: '累計下降',
+                days: '參考天數',
+                daysMin: '最少天數',
+                daysMax: '最多天數',
+                minHours: '最短參考時間',
+                maxHours: '最長參考時間',
+                type: '路線類型',
+                note: '補充說明'
+            };
+
+            const entries = [
+
+                ...Object.entries(
+                    rights?.fields || {}
+                ),
+
+                ...(
+                    Array.isArray(
+                        rights?.peakElevations
+                    )
+
+                        ? rights.peakElevations
+
+                        : []
+                ).map(item => [
+
+                    `百岳海拔：${
+                        item.officialName ??
+                        item.peakId
+                    }`,
+
+                    item
+                ])
+            ];
+
+            const groups = new Map();
+
+            for (const [field, item] of entries) {
+
+                if (!item) continue;
+
+                if (
+                    ![
+                        'public_allowed',
+                        'attribution_required'
+                    ].includes(item.status)
+                ) continue;
+
+                if (
+                    !item.sourceUrl ||
+                    !item.basisUrl ||
+                    !item.attribution ||
+                    !item.checkedOn
+                ) continue;
+
+                const key = JSON.stringify([
+
+                    item.sourceUrl,
+
+                    item.basisUrl,
+
+                    item.attribution,
+
+                    item.checkedOn,
+
+                    item.status
+                ]);
+
+                if (!groups.has(key)) {
+
+                    groups.set(key, {
+
+                        ...item,
+
+                        fields: new Set()
+                    });
+                }
+
+                groups.get(key).fields.add(
+                    fieldLabels[field] || field
+                );
+            }
+
+            rightsHtml = groups.size
+
+                ? `
+                    <details>
+
+                        <summary>
+                            查看公開資料來源及授權依據
+                        </summary>
+
+                        ${[...groups.values()]
+                            .map(item => `
+
+                                <div style="
+                                    margin-top:12px;
+                                    padding-top:10px;
+                                    border-top:1px solid #dbe5ed">
+
+                                    <p>
+                                        適用欄位：
+                                        ${esc(
+                                            [...item.fields]
+                                                .join('、')
+                                        )}
+                                    </p>
+
+                                    <p>
+                                        ${esc(item.attribution)}
+                                    </p>
+
+                                    <p>
+                                        稽核狀態：
+                                        ${
+                                            item.status ===
+                                            'attribution_required'
+
+                                                ? '須標註來源'
+
+                                                : '稽核標記可公開'
+                                        }
+                                    </p>
+
+                                    <p>
+                                        查核日期：
+                                        ${esc(item.checkedOn)}
+                                    </p>
+
+                                    ${routeSourceLink(
+                                        '查看原始資料來源',
+                                        item.sourceUrl
+                                    )}
+
+                                    ${routeSourceLink(
+                                        '查看授權或法律依據',
+                                        item.basisUrl
+                                    )}
+
+                                </div>
+
+                            `).join('')}
+
+                    </details>
+                `
+
+                : `
+                    <p style="color:#946200">
+                        尚無完整的公開再利用依據。
+                    </p>
+                `;
+        }
+
+        return `
+
+            <div style="
+                margin:12px 0;
+                padding:12px;
+                border:1px solid #dbe5ed;
+                border-radius:8px;
+                overflow-wrap:anywhere">
+
+                <p>
+                    <strong>資料來源：</strong>
+                    ${esc(labels[type])}
+                </p>
+
+                ${
+                    plan.routeId
+
+                        ? `<p>路線編號：
+                            ${esc(plan.routeId)}
+                           </p>`
+
+                        : ''
+                }
+
+                <p>
+                    ${esc(notices[type])}
+                </p>
+
+                ${routeSourceLink(
+                    '查看原始路線來源',
+                    sourceUrl
+                )}
+
+                ${
+                    plan.routeReference?.savedAt
+
+                        ? `<p>
+                            參考資料保存日期：
+                            ${esc(
+                                String(
+                                    plan.routeReference.savedAt
+                                ).slice(0, 10)
+                            )}
+                           </p>`
+
+                        : ''
+                }
+
+                ${rightsHtml}
+
+            </div>
+        `;
+    }
+
+
+    
     /* 路線參考資料顯示 */
 
     function routeInfo(plan) {
 
-        if (!plan.routeId && !plan.peaks?.length) {
+        if (
+            !plan.routeId &&
+            !plan.peaks?.length
+        ) {
+
             return '';
         }
 
+        const official =
+            routeDatabaseType(plan) === 'public';
+
+        const missing = official
+
+            ? '暫無合法且範圍一致的公開資料'
+
+            : '未提供';
+
         const value = (v, unit) =>
+
             v == null
-                ? '未提供'
+
+                ? missing
+
                 : `${esc(v)} ${unit}`;
 
         const range = (a, b, unit) => {
 
             if (a == null && b == null) {
-                return '未提供';
+
+                return missing;
             }
 
-            if (a == null || b == null || a === b) {
+            if (
+                a == null ||
+                b == null ||
+                a === b
+            ) {
+
                 return value(a ?? b, unit);
             }
 
@@ -1134,31 +1539,50 @@ rows.querySelectorAll('[data-plan-complete]')
         };
 
         return `
+
             <article class="content-card"
                 style="margin:16px 0">
 
                 <h3>路線參考資訊</h3>
 
-                <p>包含百岳：
+                ${routeRightsInfo(plan)}
+
+                <p>
+                    包含百岳：
+
                     ${esc(
                         (plan.peaks || []).join('、')
                         || '未提供'
                     )}
                 </p>
 
-                <p>參考里程：
+                <p>
+                    參考里程：
+
                     ${value(plan.distance, 'km')}
                 </p>
 
-                <p>累計爬升：
+                <p>
+                    累計爬升：
+
                     ${value(plan.elevation, 'm')}
                 </p>
 
-                <p>累計下降：
+                <p>
+                    累計下降：
+
                     ${value(plan.descent, 'm')}
                 </p>
 
-                <p>參考時間：
+                <p>
+                    ${
+                        official
+
+                            ? '官方參考時間'
+
+                            : '參考時間'
+                    }：
+
                     ${range(
                         plan.referenceMinHours,
                         plan.referenceMaxHours,
@@ -1166,7 +1590,15 @@ rows.querySelectorAll('[data-plan-complete]')
                     )}
                 </p>
 
-                <p>建議天數：
+                <p>
+                    ${
+                        official
+
+                            ? '官方參考天數'
+
+                            : '建議天數'
+                    }：
+
                     ${range(
                         plan.daysMin,
                         plan.daysMax,
@@ -1174,16 +1606,35 @@ rows.querySelectorAll('[data-plan-complete]')
                     )}
                 </p>
 
-                <p>
-                    以上為路線參考資料，
-                    非個人實際登山紀錄。
+                ${
+                    plan.referenceTimeBasis
+
+                        ? `<p>
+                            時間計算基準：
+
+                            ${esc(
+                                plan.referenceTimeBasis
+                            )}
+                           </p>`
+
+                        : ''
+                }
+
+                <p style="color:#64748b">
+
+                    以上為建立行程時保存的參考資料，
+
+                    不會隨資料庫切換或更新而自動改變，
+
+                    亦非個人實際登山紀錄。
+
                 </p>
 
             </article>
         `;
     }
 
-    /* 新增及編輯行程 */
+
 
     function showEditor(existing = null, seed = {}) {
 
