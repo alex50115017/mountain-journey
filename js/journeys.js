@@ -146,6 +146,450 @@ function peakNames(value) {
     )];
 }
 
+/* STEP 06-3-D-3-3-B
+   登山足跡路線來源及授權資訊 */
+
+function routeDatabaseType(data) {
+
+    const type =
+        data.routeReference?.routeDatabase ??
+        data.routeDatabase;
+
+    if (
+        type === 'public' ||
+        type === 'private'
+    ) {
+
+        return type;
+    }
+
+    return data.routeId || data.routeReference
+
+        ? 'legacy'
+
+        : 'manual';
+}
+
+function appendRouteLink(parent, label, raw) {
+
+    if (
+        typeof raw !== 'string' ||
+        !raw.trim()
+    ) return;
+
+    try {
+
+        const url = new URL(raw);
+
+        if (
+            !['http:', 'https:'].includes(
+                url.protocol
+            )
+        ) return;
+
+        const row = el('p', null, parent);
+
+        const link = el('a', label, row);
+
+        link.href = url.href;
+
+        link.target = '_blank';
+
+        link.rel = 'noopener noreferrer';
+
+    } catch {
+
+        return;
+    }
+}
+
+function renderJourneyRouteReference(
+    parent,
+    data
+) {
+
+    if (
+        !data.routeReference &&
+        !data.routeId
+    ) return;
+
+    const ref = data.routeReference || {};
+
+    const type = routeDatabaseType(data);
+
+    const official = type === 'public';
+
+    const labels = {
+
+        public: '官方公開參考資料庫',
+
+        private: '私人研究資料庫',
+
+        legacy: '既有路線資料（來源分類未記錄）',
+
+        manual: '手動新增紀錄'
+    };
+
+    const box = el(
+        'details',
+        null,
+        parent
+    );
+
+    box.style.margin = '12px 0';
+
+    box.style.overflowWrap = 'anywhere';
+
+    el(
+        'summary',
+        '查看路線參考資料及來源',
+        box
+    );
+
+    el(
+        'p',
+        `資料來源：${labels[type]}`,
+        box
+    );
+
+    const routeId =
+        ref.routeId ?? data.routeId;
+
+    if (routeId) {
+
+        el(
+            'p',
+            `路線編號：${routeId}`,
+            box
+        );
+    }
+
+    if (ref.name) {
+
+        el(
+            'p',
+            `原始路線：${ref.name}`,
+            box
+        );
+    }
+
+    if (ref.savedAt) {
+
+        el(
+            'p',
+            `參考資料保存日期：${
+                String(ref.savedAt).slice(0, 10)
+            }`,
+            box
+        );
+    }
+
+    const missing = official
+
+        ? '暫無合法且範圍一致的公開資料'
+
+        : '未提供';
+
+    const value = (v, unit) =>
+
+        v == null || v === ''
+
+            ? missing
+
+            : `${v} ${unit}`;
+
+    const range = (a, b, unit) => {
+
+        if (a == null && b == null) {
+
+            return missing;
+        }
+
+        if (
+            a == null ||
+            b == null ||
+            a === b
+        ) {
+
+            return value(a ?? b, unit);
+        }
+
+        return `${a}～${b} ${unit}`;
+    };
+
+    el(
+        'p',
+        `參考里程：${value(ref.distance, 'km')}`,
+        box
+    );
+
+    el(
+        'p',
+        `參考爬升：${value(ref.elevation, 'm')}`,
+        box
+    );
+
+    el(
+        'p',
+        `參考下降：${value(ref.descent, 'm')}`,
+        box
+    );
+
+    el(
+        'p',
+        `${official ? '官方參考天數' : '建議天數'}：${
+            range(
+                ref.daysMin,
+                ref.daysMax,
+                '天'
+            )
+        }`,
+        box
+    );
+
+    el(
+        'p',
+        `${official ? '官方參考時間' : '參考時間'}：${
+            range(
+                ref.referenceMinHours ??
+                    ref.minHours,
+
+                ref.referenceMaxHours ??
+                    ref.maxHours,
+
+                '小時'
+            )
+        }`,
+        box
+    );
+
+    if (ref.referenceTimeBasis) {
+
+        el(
+            'p',
+            `時間計算基準：${ref.referenceTimeBasis}`,
+            box
+        );
+    }
+
+    const source =
+        ref.source ?? data.source;
+
+    appendRouteLink(
+
+        box,
+
+        '查看原始路線來源',
+
+        typeof source === 'string'
+
+            ? source
+
+            : source?.url
+    );
+
+    if (official) {
+
+        el(
+            'p',
+            '官方路線參考資料，非 GPX 實際紀錄，亦不代表官方背書。',
+            box
+        );
+
+        const rights =
+            ref.dataRights ?? data.dataRights;
+
+        const fieldLabels = {
+
+            name: '路線名稱',
+            peaks: '包含百岳',
+            trailhead: '起登地點',
+            endpoint: '結束地點',
+            distance: '參考里程',
+            elevation: '累計爬升',
+            descent: '累計下降',
+            days: '參考天數',
+            daysMin: '最少天數',
+            daysMax: '最多天數',
+            minHours: '最短參考時間',
+            maxHours: '最長參考時間',
+            type: '路線類型',
+            note: '補充說明'
+        };
+
+        const entries = [
+
+            ...Object.entries(
+                rights?.fields || {}
+            ),
+
+            ...(
+                Array.isArray(
+                    rights?.peakElevations
+                )
+
+                    ? rights.peakElevations
+
+                    : []
+            ).map(item => [
+
+                `百岳海拔：${
+                    item.officialName ??
+                    item.peakId
+                }`,
+
+                item
+            ])
+        ];
+
+        const groups = new Map();
+
+        for (const [field, item] of entries) {
+
+            if (!item) continue;
+
+            if (
+                ![
+                    'public_allowed',
+                    'attribution_required'
+                ].includes(item.status)
+            ) continue;
+
+            if (
+                !item.sourceUrl ||
+                !item.basisUrl ||
+                !item.attribution ||
+                !item.checkedOn
+            ) continue;
+
+            const key = JSON.stringify([
+
+                item.sourceUrl,
+
+                item.basisUrl,
+
+                item.attribution,
+
+                item.checkedOn,
+
+                item.status
+            ]);
+
+            if (!groups.has(key)) {
+
+                groups.set(key, {
+
+                    ...item,
+
+                    fields: new Set()
+                });
+            }
+
+            groups.get(key).fields.add(
+                fieldLabels[field] || field
+            );
+        }
+
+        if (!groups.size) {
+
+            el(
+                'p',
+                '尚無完整的公開再利用依據。',
+                box
+            );
+        }
+
+        for (const item of groups.values()) {
+
+            const section = el(
+                'div',
+                null,
+                box
+            );
+
+            section.style.borderTop =
+                '1px solid #dbe5ed';
+
+            section.style.paddingTop = '10px';
+
+            section.style.marginTop = '12px';
+
+            el(
+                'p',
+                `適用欄位：${
+                    [...item.fields].join('、')
+                }`,
+                section
+            );
+
+            el(
+                'p',
+                item.attribution,
+                section
+            );
+
+            el(
+                'p',
+                item.status ===
+                    'attribution_required'
+
+                    ? '稽核狀態：須標註來源'
+
+                    : '稽核狀態：稽核標記可公開',
+
+                section
+            );
+
+            el(
+                'p',
+                `查核日期：${item.checkedOn}`,
+                section
+            );
+
+            appendRouteLink(
+
+                section,
+
+                '查看原始資料來源',
+
+                item.sourceUrl
+            );
+
+            appendRouteLink(
+
+                section,
+
+                '查看授權或法律依據',
+
+                item.basisUrl
+            );
+        }
+
+    } else if (type === 'private') {
+
+        el(
+            'p',
+            '私人保存不代表取得公開再利用授權，請遵守原始來源使用條款。',
+            box
+        );
+
+    } else {
+
+        el(
+            'p',
+            '既有路線保留原始資料，不自動補上資料庫分類或授權。',
+            box
+        );
+    }
+
+    el(
+        'p',
+        '以上為獨立保存的路線參考資料，不會隨資料庫更新而自動改變，亦不計入個人實際體能統計。',
+        box
+    );
+}
+
+
 /* 資料讀取及儲存 */
 
 function loadRecords() {
@@ -478,7 +922,14 @@ function renderList() {
                 card
             );
 
+
+            renderJourneyRouteReference(
+                card,
+                r
+            );
+
             if (r.notes) {
+
 
                 const details = el(
                     'details',
@@ -627,27 +1078,62 @@ function renderPicker(initialPeaks = []) {
                 referenceMaxHours:
                     route.referenceMaxHours,
 
+                
+                routeDatabase:
+                    route.routeDatabase ?? null,
+
                 routeReference: {
 
-                    distance: route.distance,
+                    routeId:
+                        route.routeId ?? null,
 
-                    elevation: route.elevation,
+                    routeDatabase:
+                        route.routeDatabase ?? null,
 
-                    descent: route.descent,
+                    name:
+                        route.name ?? null,
 
-                    daysMin: route.daysMin,
+                    peaks:
+                        route.suggestedPeaks || [],
 
-                    daysMax: route.daysMax,
+                    distance:
+                        route.distance ?? null,
 
-                    minHours:
-                        route.referenceMinHours,
+                    elevation:
+                        route.elevation ?? null,
 
-                    maxHours:
-                        route.referenceMaxHours,
+                    descent:
+                        route.descent ?? null,
 
-                    source: route.source
+                    daysMin:
+                        route.daysMin ?? null,
 
+                    daysMax:
+                        route.daysMax ?? null,
+
+                    referenceMinHours:
+                        route.referenceMinHours ?? null,
+
+                    referenceMaxHours:
+                        route.referenceMaxHours ?? null,
+
+                    referenceTimeBasis:
+                        route.referenceTimeBasis ?? null,
+
+                    verificationStatus:
+                        route.verificationStatus ?? null,
+
+                    source:
+                        route.source ?? null,
+
+                    dataRights:
+                        route.dataRights ?? null,
+
+                    savedAt:
+                        new Date().toISOString()
                 },
+
+
 
                 dataSource: 'reference',
 
@@ -1060,58 +1546,15 @@ function renderForm(data = {}) {
 
     minutes.max = '59';
 
+    
     /* 參考行程資訊 */
 
-    if (data.routeReference) {
+    renderJourneyRouteReference(
+        form,
+        data
+    );
 
-        const ref = data.routeReference;
 
-        const box = el(
-            'div',
-            null,
-            form
-        );
-
-        box.className = 'content-card';
-
-        el('h3', '路線參考資料', box);
-
-        el(
-            'p',
-            `建議天數：${
-                ref.daysMin ?? '未提供'
-            }${
-                ref.daysMax != null &&
-                ref.daysMax !== ref.daysMin
-
-                    ? '～' + ref.daysMax
-
-                    : ''
-            } 天`,
-            box
-        );
-
-        el(
-            'p',
-            `參考時間：${
-                ref.minHours ?? '未提供'
-            }${
-                ref.maxHours != null &&
-                ref.maxHours !== ref.minHours
-
-                    ? '～' + ref.maxHours
-
-                    : ''
-            } 小時`,
-            box
-        );
-
-        el(
-            'p',
-            '參考數據尚未核實，請依實際行程確認。參考里程及爬升不計入個人實際體能統計。',
-            box
-        );
-    }
 
     /* 登山心得 */
 
@@ -1675,8 +2118,32 @@ export function importCompletedTrip(data) {
         routeId:
             data.routeId || null,
 
+
+        routeDatabase:
+
+            routeDatabaseType(data) === 'public'
+
+                ? 'public'
+
+                : routeDatabaseType(data) === 'private'
+
+                    ? 'private'
+
+                    : null,
+
         routeReference:
-            data.routeReference || null,
+
+            data.routeReference
+
+                ? JSON.parse(
+                    JSON.stringify(
+                        data.routeReference
+                    )
+                )
+
+                : null,
+
+
 
         distance,
 
