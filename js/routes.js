@@ -1,12 +1,20 @@
 
 /* =========================================
    山中旅人 Mountain Journey
-   路線資料庫搜尋引擎 V1.0
+   路線資料庫搜尋引擎 V2.0
+   STEP 06-3-D-3-1 公開與私人資料庫分流
 ========================================= */
 
 import { getPeakByName } from './peaks.js';
 
+/* 儲存設定 */
+
 const KEY = 'mj_route_review_v1';
+
+const MODE_KEY = 'mj_route_mode_v1';
+
+const PUBLIC_STATUS =
+    'public_draft_attribution_display_required';
 
 const norm = v => String(v ?? '')
     .normalize('NFKC')
@@ -17,13 +25,317 @@ const norm = v => String(v ?? '')
 const peakKey = v =>
     getPeakByName(v)?.id ?? norm(v);
 
-let routes = [];
-let routeAliases = {};
+const clone = value =>
+    JSON.parse(JSON.stringify(value));
 
-export function loadRouteData(data) {
+/* 獨立資料庫 */
+
+const databases = {
+
+    private: {
+        routes: [],
+        aliases: Object.create(null),
+        version: null,
+        loaded: false
+    },
+
+    public: {
+        routes: [],
+        aliases: Object.create(null),
+        version: null,
+        loaded: false
+    }
+};
+
+let activeMode = 'private';
+
+/* 資料庫模式 */
+
+export function getRouteMode() {
+
+    return activeMode;
+}
+
+export function setRouteMode(mode) {
+
+    if (!['public', 'private'].includes(mode)) {
+
+        throw new Error('不支援的資料庫模式');
+    }
+
+    if (!databases[mode].loaded) {
+
+        throw new Error('此資料庫尚未載入');
+    }
+
+    localStorage.setItem(MODE_KEY, mode);
+
+    activeMode = mode;
+
+    return getRoutes();
+}
+
+export function getRouteDatabaseStatus() {
+
+    return {
+
+        activeMode,
+
+        private: {
+
+            count: databases.private.routes.length,
+
+            version: databases.private.version,
+
+            loaded: databases.private.loaded
+        },
+
+        public: {
+
+            count: databases.public.routes.length,
+
+            version: databases.public.version,
+
+            loaded: databases.public.loaded
+        }
+    };
+}
+
+/* 安全網址檢查 */
+
+function isSafeUrl(value) {
+
+    if (
+        typeof value !== 'string' ||
+        !value.trim()
+    ) return false;
+
+    try {
+
+        const url = new URL(value);
+
+        return ['https:', 'http:']
+            .includes(url.protocol);
+
+    } catch {
+
+        return false;
+    }
+}
+
+/* 公開授權欄位檢查 */
+
+function hasPublicRights(item) {
+
+    return Boolean(
+
+        item &&
+
+        [
+            'public_allowed',
+            'attribution_required'
+        ].includes(item.status) &&
+
+        isSafeUrl(item.sourceUrl) &&
+
+        isSafeUrl(item.basisUrl) &&
+
+        typeof item.attribution === 'string' &&
+
+        item.attribution.trim() &&
+
+        typeof item.checkedOn === 'string' &&
+
+        /^\d{4}-\d{2}-\d{2}$/
+            .test(item.checkedOn)
+    );
+}
+
+/* 公開資料安全檢查 */
+
+function validatePublicRoute(route) {
+
+    if (!route.id.startsWith('PUB-')) {
+
+        throw new Error(
+            `${route.name}：公開路線 ID 異常`
+        );
+    }
+
+    if (
+        route.dataRights?.scope !==
+            'official_reference_only' ||
+
+        route.source?.kind !==
+            'official_route_reference' ||
+
+        !isSafeUrl(route.source?.url)
+    ) {
+
+        throw new Error(
+            `${route.name}：缺少官方來源資訊`
+        );
+    }
+
+    if (
+        route.verified !== false ||
+
+        route.verificationStatus !==
+            'official_reference_scope_only_not_gpx_verified'
+    ) {
+
+        throw new Error(
+            `${route.name}：公開路線核實狀態異常`
+        );
+    }
+
+    /* 不允許私人 GPX 資料混入 */
+
+    for (const key of [
+
+        'gpxDate',
+        'gpxEndDate',
+        'gpxUrl',
+        'referenceRecordedMinutes',
+        'referenceTimeBasis',
+        'gpx',
+        'gpxFile',
+        'track',
+        'trackPoints',
+        'geometry',
+        'geometrySourceUrls',
+        'rightsAudit'
+
+    ]) {
+
+        if (route[key] != null) {
+
+            throw new Error(
+                `${route.name}：包含非公開欄位 ${key}`
+            );
+        }
+    }
+
+    const fields = route.dataRights?.fields;
+
+    if (!fields || typeof fields !== 'object') {
+
+        throw new Error(
+            `${route.name}：缺少欄位授權資訊`
+        );
+    }
+
+    /* 有數值的欄位必須有公開依據 */
+
+    for (const key of [
+
+        'name',
+        'peaks',
+        'trailhead',
+        'endpoint',
+        'distance',
+        'elevation',
+        'descent',
+        'days',
+        'daysMin',
+        'daysMax',
+        'minHours',
+        'maxHours',
+        'type',
+        'note'
+
+    ]) {
+
+        const value = route[key];
+
+        if (
+            value == null ||
+            value === '' ||
+            (
+                Array.isArray(value) &&
+                !value.length
+            )
+        ) continue;
+
+        if (!hasPublicRights(fields[key])) {
+
+            throw new Error(
+                `${route.name}：${key} 缺少完整公開依據`
+            );
+        }
+    }
+
+    /* 百岳海拔使用獨立授權依據 */
+
+    const elevations = route.peakElevations ?? [];
+
+    const elevationRights =
+        route.dataRights?.peakElevations ?? [];
+
+    if (
+        !Array.isArray(elevations) ||
+        !Array.isArray(elevationRights)
+    ) {
+
+        throw new Error(
+            `${route.name}：百岳海拔資料格式異常`
+        );
+    }
+
+    for (const peak of elevations) {
+
+        if (peak.elevationM == null) continue;
+
+        if (
+            !Number.isFinite(peak.elevationM) ||
+            peak.elevationM < 0
+        ) {
+
+            throw new Error(
+                `${route.name}：百岳海拔數值異常`
+            );
+        }
+
+        const rights = elevationRights.find(
+            item => item.peakId === peak.peakId
+        );
+
+        if (!hasPublicRights(rights)) {
+
+            throw new Error(
+                `${route.name}：${peak.name} 缺少海拔公開依據`
+            );
+        }
+    }
+}
+
+/* 共用資料驗證 */
+
+function prepareRouteData(data, mode) {
 
     if (!Array.isArray(data?.routes)) {
+
         throw new Error('路線資料格式錯誤');
+    }
+
+    if (
+        mode === 'public' &&
+        data.publicationStatus !== PUBLIC_STATUS
+    ) {
+
+        throw new Error(
+            '公開資料庫版本或發布狀態不符'
+        );
+    }
+
+    if (
+        mode === 'private' &&
+        data.publicationStatus === PUBLIC_STATUS
+    ) {
+
+        throw new Error(
+            '這是公開版資料，不可覆蓋私人資料庫'
+        );
     }
 
     const ids = new Set();
@@ -31,17 +343,42 @@ export function loadRouteData(data) {
     const next = data.routes.map(r => {
 
         if (
-            !r.id ||
-            !r.name ||
+            !r ||
+
+            typeof r.id !== 'string' ||
+
+            !r.id.trim() ||
+
+            typeof r.name !== 'string' ||
+
+            !r.name.trim() ||
+
             ids.has(r.id) ||
-            !Array.isArray(r.peaks)
+
+            !Array.isArray(r.peaks) ||
+
+            r.peaks.some(
+                p => typeof p !== 'string'
+            )
         ) {
+
             throw new Error('路線識別資料異常');
+        }
+
+        if (
+            mode === 'private' &&
+            r.id.startsWith('PUB-')
+        ) {
+
+            throw new Error(
+                '公開路線不可匯入私人資料庫'
+            );
         }
 
         ids.add(r.id);
 
         for (const k of [
+
             'distance',
             'elevation',
             'descent',
@@ -49,104 +386,287 @@ export function loadRouteData(data) {
             'maxHours',
             'daysMin',
             'daysMax'
+
         ]) {
+
             if (
                 r[k] != null &&
+
                 (
                     !Number.isFinite(r[k]) ||
                     r[k] < 0
                 )
             ) {
+
                 throw new Error(
                     `${r.name}：${k} 數值異常`
                 );
             }
         }
 
+        if (
+            r.daysMin != null &&
+            r.daysMax != null &&
+            r.daysMin > r.daysMax
+        ) {
+
+            throw new Error(
+                `${r.name}：行程天數範圍異常`
+            );
+        }
+
+        if (
+            r.minHours != null &&
+            r.maxHours != null &&
+            r.minHours > r.maxHours
+        ) {
+
+            throw new Error(
+                `${r.name}：參考時間範圍異常`
+            );
+        }
+
+        if (mode === 'public') {
+
+            validatePublicRoute(r);
+        }
+
         return {
-            ...r,
+
+            ...clone(r),
+
             peakIds: [
-                ...new Set(r.peaks.map(peakKey))
+                ...new Set(
+                    r.peaks.map(peakKey)
+                )
             ]
         };
     });
 
+    /* 保留原有路線 ID 別名 */
+
     const nextAliases = Object.create(null);
 
-for (const [oldId, newId] of Object.entries(
-    data.routeAliases ?? {}
-)) {
-    if (
-        typeof newId === 'string' &&
-        !ids.has(oldId) &&
-        ids.has(newId)
-    ) {
-        nextAliases[oldId] = newId;
+    if (mode === 'private') {
+
+        for (
+            const [oldId, newId] of
+            Object.entries(
+                data.routeAliases ?? {}
+            )
+        ) {
+
+            if (
+
+                typeof newId === 'string' &&
+
+                !oldId.startsWith('PUB-') &&
+
+                !ids.has(oldId) &&
+
+                ids.has(newId)
+
+            ) {
+
+                nextAliases[oldId] = newId;
+            }
+        }
     }
+
+    return {
+
+        routes: next,
+
+        aliases: nextAliases,
+
+        version: data.version ?? null,
+
+        loaded: true
+    };
 }
 
-routes = next;
-routeAliases = nextAliases;
+/* 私人資料載入 */
 
-return getRoutes();
+export function loadRouteData(data) {
+
+    const prepared =
+        prepareRouteData(data, 'private');
+
+    databases.private = prepared;
+
+    activeMode = 'private';
+
+    return getRoutes();
 }
+
+/* 公開資料載入 */
+
+export function loadPublicRouteData(data) {
+
+    const prepared =
+        prepareRouteData(data, 'public');
+
+    databases.public = prepared;
+
+    return clone(prepared.routes);
+}
+
+/* 私人資料匯入 */
 
 export async function importRouteFile(file) {
 
-    const data = JSON.parse(await file.text());
+    const data = JSON.parse(
+        await file.text()
+    );
 
-    loadRouteData(data);
+    /* 先驗證，不直接覆蓋既有資料 */
+
+    const prepared =
+        prepareRouteData(data, 'private');
+
+    /* 儲存成功後才更新記憶體 */
 
     localStorage.setItem(
         KEY,
         JSON.stringify(data)
     );
 
+    databases.private = prepared;
+
+    activeMode = 'private';
+
+    try {
+
+        localStorage.setItem(
+            MODE_KEY,
+            'private'
+        );
+
+    } catch {
+
+        /* 模式記憶失敗不影響已儲存資料 */
+    }
+
     return getRoutes();
 }
+
+/* 還原既有私人資料 */
 
 export function restoreRoutes() {
 
     const raw = localStorage.getItem(KEY);
 
-    return raw
-        ? loadRouteData(JSON.parse(raw))
-        : getRoutes();
+    if (raw) {
+
+        const prepared = prepareRouteData(
+            JSON.parse(raw),
+            'private'
+        );
+
+        databases.private = prepared;
+
+    } else {
+
+        databases.private = {
+
+            routes: [],
+
+            aliases: Object.create(null),
+
+            version: null,
+
+            loaded: true
+        };
+    }
+
+    const savedMode =
+        localStorage.getItem(MODE_KEY);
+
+    if (
+        ['public', 'private'].includes(
+            savedMode
+        ) &&
+
+        databases[savedMode].loaded
+    ) {
+
+        activeMode = savedMode;
+
+    } else if (
+        !databases[activeMode].loaded
+    ) {
+
+        activeMode = 'private';
+    }
+
+    return getRoutes();
 }
 
-export function getRoutes() {
-    return JSON.parse(JSON.stringify(routes));
+/* 取得目前資料庫路線 */
+
+export function getRoutes(mode = activeMode) {
+
+    if (!['public', 'private'].includes(mode)) {
+
+        throw new Error('資料庫模式異常');
+    }
+
+    return clone(databases[mode].routes);
 }
 
-export function getRouteById(id) {
+/* 路線 ID 查找 */
 
-    const direct = routes.find(
+function findRouteInDatabase(id, mode) {
+
+    const database = databases[mode];
+
+    const direct = database.routes.find(
         r => r.id === id
     );
 
-    if (direct) {
-        return JSON.parse(JSON.stringify(direct));
-    }
+    if (direct) return clone(direct);
 
     const mappedId = Object.prototype
-        .hasOwnProperty.call(routeAliases, id)
-        ? routeAliases[id]
+        .hasOwnProperty.call(
+            database.aliases,
+            id
+        )
+        ? database.aliases[id]
         : null;
 
     if (!mappedId) return null;
 
-    const mapped = routes.find(
+    const mapped = database.routes.find(
         r => r.id === mappedId
     );
 
-    return mapped
-        ? JSON.parse(JSON.stringify(mapped))
-        : null;
+    return mapped ? clone(mapped) : null;
 }
+
+/* 歷史行程跨資料庫查找 */
+
+export function getRouteById(id) {
+
+    if (typeof id !== 'string') {
+
+        return null;
+    }
+
+    const mode = id.startsWith('PUB-')
+
+        ? 'public'
+
+        : 'private';
+
+    return findRouteInDatabase(id, mode);
+}
+
+/* 關鍵字搜尋 */
 
 export function searchRoutes(keyword = '') {
 
     const q = norm(keyword);
+
     const p = getPeakByName(keyword);
 
     return getRoutes().filter(r =>
@@ -154,15 +674,25 @@ export function searchRoutes(keyword = '') {
         !q ||
 
         norm([
+
             r.name,
+
             r.trailhead,
+
             r.endpoint,
+
             ...r.peaks
+
         ].join(' ')).includes(q) ||
 
-        (p && r.peakIds.includes(p.id))
+        (
+            p &&
+            r.peakIds.includes(p.id)
+        )
     );
 }
+
+/* 百岳組合搜尋 */
 
 export function getRoutesForPeaks(
     names = [],
@@ -170,7 +700,10 @@ export function getRoutesForPeaks(
 ) {
 
     const ids = [
-        ...new Set(names.map(peakKey))
+
+        ...new Set(
+            names.map(peakKey)
+        )
     ];
 
     return ids.length
@@ -183,12 +716,16 @@ export function getRoutesForPeaks(
 
             (
                 !exact ||
-                r.peakIds.length === ids.length
+
+                r.peakIds.length ===
+                    ids.length
             )
         )
 
         : [];
 }
+
+/* 行程預設資料 */
 
 export function getRouteDefaults(id) {
 
@@ -196,32 +733,73 @@ export function getRouteDefaults(id) {
 
     if (!r) return null;
 
+    const routeDatabase =
+        r.id.startsWith('PUB-')
+
+            ? 'public'
+
+            : 'private';
+
     return {
+
         routeId: r.id,
+
+        routeDatabase,
+
         name: r.name,
+
         peaks: r.peaks.join('、'),
+
         distance: r.distance ?? null,
+
         elevation: r.elevation ?? null,
+
         descent: r.descent ?? null,
 
         days: r.daysMin === r.daysMax
-            ? r.daysMin
+
+            ? r.daysMin ?? null
+
             : null,
 
-        daysMin: r.daysMin,
-        daysMax: r.daysMax,
-        referenceMinHours: r.minHours,
-        referenceMaxHours: r.maxHours,
+        daysMin: r.daysMin ?? null,
+
+        daysMax: r.daysMax ?? null,
+
+        referenceMinHours:
+            r.minHours ?? null,
+
+        referenceMaxHours:
+            r.maxHours ?? null,
+
+        referenceTimeBasis:
+            r.referenceTimeBasis ?? null,
+
         minutes: null,
+
         dataSource: 'reference',
+
         verified: false,
-        source: r.source
+
+        source: r.source ?? null,
+
+        dataRights: r.dataRights ?? null,
+
+        verificationStatus:
+            r.verificationStatus ?? null
     };
 }
 
-export function validateRoutes() {
+/* 資料庫驗證統計 */
+
+export function validateRoutes(
+    mode = activeMode
+) {
+
+    const routes = getRoutes(mode);
 
     return {
+
         total: routes.length,
 
         mapped: routes.filter(
@@ -233,9 +811,14 @@ export function validateRoutes() {
         ).map(r => r.name),
 
         unrecognized: [
+
             ...new Set(
+
                 routes.flatMap(r => r.peaks)
-                    .filter(p => !getPeakByName(p))
+
+                    .filter(
+                        p => !getPeakByName(p)
+                    )
             )
         ],
 
