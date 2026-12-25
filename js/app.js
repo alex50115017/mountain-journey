@@ -452,9 +452,35 @@ async function initializeApp() {
         `網站風格：${APP_CONFIG.theme}`
     );
 
+
+    /* STEP 06-3-D-4-4
+       初始化登山路線資料庫 */
+
+    try {
+
+        const routesModule =
+            await import('./routes.js');
+
+        const routeStatus =
+            await routesModule.initializeRoutes();
+
+        console.info(
+            '路線資料庫初始化完成',
+            routeStatus
+        );
+
+    } catch (error) {
+
+        console.warn(
+            '路線資料庫初始化異常：',
+            error
+        );
+    }
+
     bindEvents();
 
     const initialPage =
+
         window.location.hash.slice(1) ||
         APP_CONFIG.defaultPage;
 
