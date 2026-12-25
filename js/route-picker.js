@@ -463,6 +463,360 @@ export function renderRoutePicker(
 
     /* STEP 06-3-C 路線詳細資訊 */
 
+    /* STEP 06-3-D-2 資料授權及來源標示 */
+
+    function isOfficialReference(route) {
+        return (
+            route.dataRights?.scope ===
+                'official_reference_only' &&
+            route.source?.kind ===
+                'official_route_reference'
+        );
+    }
+
+    function renderRouteRights(route, parent) {
+
+        const box = el('div', null, parent);
+
+        box.style.marginTop = '16px';
+        box.style.padding = '12px';
+        box.style.border = '1px solid #dbe5ed';
+        box.style.borderRadius = '8px';
+        box.style.overflowWrap = 'anywhere';
+
+        el('h4', '資料來源及再利用說明', box);
+
+        const official = isOfficialReference(route);
+
+        const labels = {
+            public_allowed: '稽核標記可公開',
+            attribution_required: '須標註來源',
+            permission_required: '須另取得授權',
+            private_only: '不納入公開版',
+            unknown: '授權狀態未確認'
+        };
+
+        const fieldNames = {
+            name: '路線名稱',
+            peaks: '包含百岳',
+            peakIds: '百岳編號',
+            peakElevations: '百岳海拔',
+            trailhead: '起登地點',
+            endpoint: '結束地點',
+            distance: '路線里程',
+            elevation: '累計爬升',
+            descent: '累計下降',
+            days: '行程天數',
+            daysMin: '最少天數',
+            daysMax: '最多天數',
+            minHours: '最短參考時間',
+            maxHours: '最長參考時間',
+            type: '路線類型',
+            note: '補充說明',
+            gpxDate: 'GPX 紀錄日期',
+            gpxEndDate: 'GPX 結束日期',
+            gpxUrl: 'GPX 原始連結',
+            referenceRecordedMinutes: '山友紀錄時間'
+        };
+
+        const fieldLabel = key => {
+
+            if (fieldNames[key]) {
+                return fieldNames[key];
+            }
+
+            if (key.startsWith('peakElevations')) {
+                return '百岳海拔明細';
+            }
+
+            return key;
+        };
+
+        function safeLink(label, value, target) {
+
+            if (
+                typeof value !== 'string' ||
+                !value.trim()
+            ) return;
+
+            try {
+
+                const url = new URL(value);
+
+                if (
+                    !['https:', 'http:'].includes(
+                        url.protocol
+                    )
+                ) return;
+
+                const row = el('p', null, target);
+                const link = el('a', label, row);
+
+                link.href = url.href;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+
+                link.style.color = '#2879a8';
+                link.style.textDecoration = 'underline';
+
+            } catch {
+                return;
+            }
+        }
+
+        /* 官方參考資料 */
+
+        if (official) {
+
+            el(
+                'p',
+                '資料性質：官方參考資料（公開版草案）',
+                box
+            );
+
+            el(
+                'p',
+                '由山中旅人整理，不代表官方背書，亦非 GPX 實際登山紀錄。',
+                box
+            );
+
+            const fields =
+                route.dataRights?.fields || {};
+
+            const sources = new Map();
+
+            const unresolved = [];
+
+            for (
+                const [key, item] of
+                Object.entries(fields)
+            ) {
+
+                if (
+                    !item ||
+                    typeof item !== 'object'
+                ) continue;
+
+                if (
+                    ![
+                        'public_allowed',
+                        'attribution_required'
+                    ].includes(item.status)
+                ) {
+
+                    unresolved.push(
+                        fieldLabel(key)
+                    );
+
+                    continue;
+                }
+
+                if (
+                    !item.sourceUrl ||
+                    !item.basisUrl ||
+                    !item.attribution ||
+                    !item.checkedOn
+                ) {
+
+                    unresolved.push(
+                        fieldLabel(key)
+                    );
+
+                    continue;
+                }
+
+                const sourceKey = JSON.stringify([
+                    item.sourceUrl,
+                    item.basisUrl,
+                    item.attribution,
+                    item.checkedOn,
+                    item.status
+                ]);
+
+                if (!sources.has(sourceKey)) {
+
+                    sources.set(sourceKey, {
+                        ...item,
+                        fields: new Set()
+                    });
+                }
+
+                sources.get(sourceKey)
+                    .fields.add(fieldLabel(key));
+            }
+
+            if (!sources.size) {
+
+                el(
+                    'p',
+                    '尚無完整的公開再利用依據。',
+                    box
+                );
+            }
+
+            let index = 1;
+
+            for (const item of sources.values()) {
+
+                const sourceBox = el(
+                    'div',
+                    null,
+                    box
+                );
+
+                sourceBox.style.marginTop = '12px';
+                sourceBox.style.paddingTop = '10px';
+                sourceBox.style.borderTop =
+                    '1px solid #dbe5ed';
+
+                el(
+                    'strong',
+                    `資料來源 ${index}`,
+                    sourceBox
+                );
+
+                el(
+                    'p',
+                    `適用欄位：${
+                        [...item.fields].join('、')
+                    }`,
+                    sourceBox
+                );
+
+                el(
+                    'p',
+                    `稽核狀態：${
+                        labels[item.status] ||
+                        '尚未確認'
+                    }`,
+                    sourceBox
+                );
+
+                el(
+                    'p',
+                    item.attribution,
+                    sourceBox
+                );
+
+                el(
+                    'p',
+                    `查核日期：${item.checkedOn}`,
+                    sourceBox
+                );
+
+                safeLink(
+                    '查看原始資料來源',
+                    item.sourceUrl,
+                    sourceBox
+                );
+
+                safeLink(
+                    '查看授權或法律依據',
+                    item.basisUrl,
+                    sourceBox
+                );
+
+                index++;
+            }
+
+            if (unresolved.length) {
+
+                const warning = el(
+                    'p',
+                    '部分欄位尚無完整公開依據：' +
+                    [...new Set(unresolved)].join('、') +
+                    '。不得據此認定已取得公開授權。',
+                    box
+                );
+
+                warning.style.color = '#946200';
+            }
+
+            return;
+        }
+
+        /* 私人研究資料 */
+
+        if (route.rightsAudit) {
+
+            const audit = route.rightsAudit;
+
+            el(
+                'p',
+                '資料性質：私人研究資料',
+                box
+            );
+
+            el(
+                'p',
+                `路線稽核狀態：${
+                    labels[audit.routeStatus] ||
+                    '尚未確認'
+                }`,
+                box
+            );
+
+            if (audit.checkedOn) {
+
+                el(
+                    'p',
+                    `授權查核日期：${audit.checkedOn}`,
+                    box
+                );
+            }
+
+            const details = el(
+                'details',
+                null,
+                box
+            );
+
+            el(
+                'summary',
+                '查看主要欄位授權狀態',
+                details
+            );
+
+            for (
+                const [key, label] of
+                Object.entries(fieldNames)
+            ) {
+
+                const field = audit.fields?.[key];
+
+                if (!field) continue;
+
+                el(
+                    'p',
+                    `${label}：${
+                        labels[field.status] ||
+                        '尚未確認'
+                    }`,
+                    details
+                );
+            }
+
+        } else {
+
+            el(
+                'p',
+                '資料性質：既有匯入資料，未附授權稽核資訊。',
+                box
+            );
+        }
+
+        const warning = el(
+            'p',
+            '私人保存不代表已取得再利用授權。' +
+            '請遵守原始來源使用條款，' +
+            '不得將未確認授權的資料重新公開。',
+            box
+        );
+
+        warning.style.color = '#946200';
+    }
+
+
     function renderRouteDetails(route, card) {
 
         const box = el('div', null, card);
@@ -525,11 +879,21 @@ export function renderRoutePicker(
         verification.style.borderRadius = '8px';
         verification.style.fontWeight = '600';
 
-        if (
+        
+        if (isOfficialReference(route)) {
+
+            verification.textContent =
+                '官方路線參考｜非 GPX 實績';
+
+            verification.style.background = '#e8f1f8';
+            verification.style.color = '#305f7c';
+
+        } else if (
             route.verified === true &&
             route.verificationStatus ===
                 'verified_scope_stats_latest_located'
         ) {
+
 
             verification.textContent =
                 'GPX 已核對｜本次檢索取得近期適配紀錄';
@@ -656,37 +1020,72 @@ export function renderRoutePicker(
             );
         }
 
-        /* GPX 實際登山紀錄 */
+       
+        /* 區分官方參考與 GPX 實際紀錄 */
 
-        el('h4', 'GPX 山友參考紀錄', box);
+        if (isOfficialReference(route)) {
 
-        show(
-            '實際登山日期',
-            formatDate(route.gpxDate)
-        );
-
-        if (
-            route.gpxEndDate &&
-            route.gpxEndDate !== route.gpxDate
-        ) {
+            el('h4', '官方參考行程資訊', box);
 
             show(
-                '實際結束日期',
-                formatDate(route.gpxEndDate)
+                '參考行程天數',
+                rangeText(
+                    route.daysMin,
+                    route.daysMax,
+                    '天'
+                )
+            );
+
+            show(
+                '官方參考時間',
+                rangeText(
+                    route.minHours,
+                    route.maxHours,
+                    '小時'
+                )
+            );
+
+            el(
+                'p',
+                '官方參考時間並非山友實際紀錄，' +
+                '也不是個人體能預估。',
+                box
+            );
+
+        } else {
+
+            el('h4', 'GPX 山友參考紀錄', box);
+
+            show(
+                '實際登山日期',
+                formatDate(route.gpxDate)
+            );
+
+            if (
+                route.gpxEndDate &&
+                route.gpxEndDate !== route.gpxDate
+            ) {
+
+                show(
+                    '實際結束日期',
+                    formatDate(route.gpxEndDate)
+                );
+            }
+
+            show(
+                '山友紀錄時間',
+                formatMinutes(
+                    route.referenceRecordedMinutes
+                )
+            );
+
+            show(
+                '時間計算基準',
+                route.referenceTimeBasis
             );
         }
 
-        show(
-            '山友紀錄時間',
-            formatMinutes(
-                route.referenceRecordedMinutes
-            )
-        );
 
-        show(
-            '時間計算基準',
-            route.referenceTimeBasis
-        );
 
         const checkedThrough =
             route.source?.checkedThrough;
@@ -828,7 +1227,9 @@ export function renderRoutePicker(
                 box
             );
         }
+        /* STEP 06-3-D-2 授權及來源資訊 */
 
+        renderRouteRights(route, box);
         /* 補充說明 */
 
         if (route.note) {
