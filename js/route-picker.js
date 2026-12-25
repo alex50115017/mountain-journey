@@ -14,7 +14,10 @@ import {
     importRouteFile,
     getRoutes,
     getRoutesForPeaks,
-    getRouteDefaults
+    getRouteDefaults,
+    getRouteMode,
+    setRouteMode,
+    getRouteDatabaseStatus
 } from './routes.js';
 
 const norm = v => String(v ?? '')
@@ -99,30 +102,76 @@ export function renderRoutePicker(
         target
     );
 
+    
     /* 路線資料庫管理 */
 
+    const databasePanel = el(
+        'div', null, target
+    );
+
+    databasePanel.className = 'content-card';
+
+    el(
+        'h3',
+        '百岳路線資料庫',
+        databasePanel
+    );
+
+    const databaseActions = el(
+        'div', null, databasePanel
+    );
+
+    databaseActions.style.display = 'grid';
+
+    databaseActions.style.gridTemplateColumns =
+        'repeat(2, minmax(0, 1fr))';
+
+    databaseActions.style.gap = '8px';
+
+    const publicButton = btn(
+        '公開路線',
+        databaseActions,
+        () => switchDatabase('public')
+    );
+
+    const privateButton = btn(
+        '私人路線',
+        databaseActions,
+        () => switchDatabase('private')
+    );
+
+    const status = el(
+        'p', '', databasePanel
+    );
+
+    status.style.fontWeight = '600';
+
+    const databaseNotice = el(
+        'p', '', databasePanel
+    );
+
+    databaseNotice.style.fontSize = '13px';
+
+    databaseNotice.style.color = '#64748b';
+
+    const databaseMessage = el(
+        'p', '', databasePanel
+    );
+
+    databaseMessage.style.color = '#946200';
+
     const database = el(
-        'details',
-        null,
-        target
+        'details', null, databasePanel
     );
 
     const summary = el(
         'summary',
-        '路線資料庫管理',
-        database
-    );
-
-    const status = el(
-        'p',
-        '',
+        '私人資料庫管理',
         database
     );
 
     const file = el(
-        'input',
-        null,
-        database
+        'input', null, database
     );
 
     file.type = 'file';
@@ -131,16 +180,62 @@ export function renderRoutePicker(
 
     file.setAttribute(
         'aria-label',
-        '匯入路線資料庫'
+        '匯入私人路線資料庫'
+    );
+
+    file.style.maxWidth = '100%';
+
+    file.style.marginTop = '12px';
+
+    el(
+        'p',
+        '私人資料僅儲存於目前瀏覽器。' +
+        '重新匯入將取代原有私人資料，' +
+        '不影響公開資料庫。',
+        database
     );
 
     el(
         'p',
-        '路線資料儲存在目前瀏覽器，重新匯入將取代原有資料。',
+        '私人保存不代表已取得再利用授權，' +
+        '請遵守原始來源使用條款。',
         database
     );
 
-    /* 即時搜尋 */
+    function switchDatabase(nextMode) {
+
+        databaseMessage.textContent = '';
+
+        try {
+
+            setRouteMode(nextMode);
+
+            expandedRoute = null;
+
+            routeLimit = 10;
+
+            peakLimit = 10;
+
+            database.open = false;
+
+            updateStatus();
+
+            refresh();
+
+        } catch (error) {
+
+            databaseMessage.textContent =
+                nextMode === 'public' &&
+                !getRouteDatabaseStatus().public.loaded
+
+                    ? '公開資料庫尚未載入，' +
+                      '目前仍保留私人資料庫。'
+
+                    : error.message;
+        }
+    }
+
+
 
     const searchBox = el(
         'div',
@@ -433,13 +528,23 @@ export function renderRoutePicker(
         );
     }
 
+    
     /* 數值格式 */
+
+    function missingValueText() {
+
+        return getRouteMode() === 'public'
+
+            ? '暫無合法且範圍一致的公開資料'
+
+            : '未提供';
+    }
 
     function valueText(value, unit) {
 
         return value == null
 
-            ? '未提供'
+            ? missingValueText()
 
             : `${value} ${unit}`;
     }
@@ -447,21 +552,24 @@ export function renderRoutePicker(
     function rangeText(a, b, unit) {
 
         if (a == null && b == null) {
-            return '未提供';
+
+            return missingValueText();
         }
 
         if (a == null) {
+
             return `${b} ${unit}`;
         }
 
         if (b == null || a === b) {
+
             return `${a} ${unit}`;
         }
 
         return `${a}～${b} ${unit}`;
     }
 
-    /* STEP 06-3-C 路線詳細資訊 */
+
 
     /* STEP 06-3-D-2 資料授權及來源標示 */
 
@@ -589,7 +697,23 @@ export function renderRoutePicker(
 
             for (
                 const [key, item] of
-                Object.entries(fields)
+               
+                [
+                    ...Object.entries(fields),
+
+                    ...(
+                        route.dataRights?.peakElevations ?? []
+                    ).map(item => [
+
+                        `百岳海拔：${
+                            item.officialName ??
+                            item.peakId
+                        }`,
+
+                        item
+                    ])
+                ]
+
             ) {
 
                 if (
@@ -837,9 +961,9 @@ export function renderRoutePicker(
 
             el(
                 'span',
-                value == null || value === ''
-                    ? '未提供'
-                    : String(value),
+               value == null || value === ''
+    ? missingValueText()
+    : String(value),
                 row
             );
         };
@@ -971,10 +1095,16 @@ export function renderRoutePicker(
 
                 const peak = getPeakByName(name);
 
+                
                 const elevation =
-                    item?.elevationM ??
-                    peak?.elevation ??
-                    null;
+                    isOfficialReference(route)
+
+                        ? item?.elevationM ?? null
+
+                        : item?.elevationM ??
+                          peak?.elevation ??
+                          null;
+
 
                 const row = el(
                     'div',
@@ -1144,12 +1274,18 @@ export function renderRoutePicker(
 
         el('h4', '資料來源', box);
 
-        const hasGpx = addSourceLink(
-            '查看 GPX 原始紀錄',
-            route.gpxUrl
-        );
+        
+        const hasGpx =
+            !isOfficialReference(route) &&
+            addSourceLink(
+                '查看 GPX 原始紀錄',
+                route.gpxUrl
+            );
 
-        if (!hasGpx) {
+        if (
+            !isOfficialReference(route) &&
+            !hasGpx
+        ) {
 
             el(
                 'p',
@@ -1157,6 +1293,7 @@ export function renderRoutePicker(
                 box
             );
         }
+
 
         const sources = new Set();
 
@@ -1374,7 +1511,9 @@ export function renderRoutePicker(
 
             el(
                 'p',
-                `建議天數：${
+`${isOfficialReference(route)
+    ? '官方參考天數'
+    : '建議天數'}：${
                     rangeText(
                         route.daysMin,
                         route.daysMax,
@@ -1386,7 +1525,9 @@ export function renderRoutePicker(
 
             el(
                 'p',
-                `參考時間：${
+                `${isOfficialReference(route)
+    ? '官方參考時間'
+    : '參考時間'}：${
                     rangeText(
                         route.minHours,
                         route.maxHours,
@@ -1542,7 +1683,9 @@ renderRouteDetails(route, card);
 
             el(
                 'span',
-                ` ${peak.name}｜${peak.elevation} m`,
+                getRouteMode() === 'public'
+    ? ` ${peak.name}`
+    : ` ${peak.name}｜${peak.elevation} m`,
                 label
             );
 
@@ -1706,51 +1849,133 @@ matched = matched.filter(matchesDays);
         }
     );
 
+   
     /* 資料庫狀態 */
 
-    function updateStatus(count) {
+    function updateStatus() {
+
+        const info = getRouteDatabaseStatus();
+
+        const current = getRouteMode();
+
+        const isPublic = current === 'public';
+
+        const active = info[current];
+
+        publicButton.textContent =
+            info.public.loaded
+                ? `公開路線（${info.public.count}）`
+                : '公開路線（尚未載入）';
+
+        privateButton.textContent =
+            `私人路線（${info.private.count}）`;
+
+        publicButton.className =
+            isPublic
+                ? 'primary-button'
+                : 'secondary-button';
+
+        privateButton.className =
+            isPublic
+                ? 'secondary-button'
+                : 'primary-button';
+
+        publicButton.setAttribute(
+            'aria-pressed',
+            String(isPublic)
+        );
+
+        privateButton.setAttribute(
+            'aria-pressed',
+            String(!isPublic)
+        );
 
         status.textContent =
-            `目前資料庫：${count} 筆路線`;
+            `${isPublic ? '公開' : '私人'}資料庫：` +
+            `${active.count} 筆路線`;
+
+        databaseNotice.textContent =
+            isPublic
+
+                ? '官方參考資料，非 GPX 實際紀錄。' +
+                  '公開再利用依據請查看各路線來源。'
+
+                : '本機私人研究資料，' +
+                  '不會透過此匯入功能上傳伺服器。';
+
+        database.hidden = isPublic;
 
         summary.textContent =
-            `路線資料庫管理（${count} 筆）`;
+            `私人資料庫管理（${info.private.count} 筆）`;
     }
 
-    /* 匯入資料 */
+    /* 匯入私人資料 */
 
     file.addEventListener(
         'change',
         async () => {
 
+            databaseMessage.textContent = '';
+
             try {
 
                 if (!file.files[0]) return;
 
-                const rows =
-                    await importRouteFile(
-                        file.files[0]
+                const info =
+                    getRouteDatabaseStatus();
+
+                if (info.private.count > 0) {
+
+                    const accepted = confirm(
+                        `目前已有 ${info.private.count} 筆私人路線。` +
+                        '\n重新匯入將取代原有私人資料。' +
+                        '\n確定繼續嗎？'
                     );
 
-                updateStatus(rows.length);
+                    if (!accepted) return;
+                }
+
+                file.disabled = true;
+
+                publicButton.disabled = true;
+
+                privateButton.disabled = true;
+
+                const rows = await importRouteFile(
+                    file.files[0]
+                );
 
                 routeLimit = 10;
+
                 peakLimit = 10;
 
                 expandedRoute = null;
 
                 database.open = false;
 
+                updateStatus();
+
+                databaseMessage.textContent =
+                    `私人資料庫匯入成功：${rows.length} 筆。`;
+
                 refresh();
 
             } catch (error) {
 
-                status.textContent =
+                updateStatus();
+
+                databaseMessage.textContent =
                     `匯入失敗：${error.message}`;
 
             } finally {
 
                 file.value = '';
+
+                file.disabled = false;
+
+                publicButton.disabled = false;
+
+                privateButton.disabled = false;
             }
         }
     );
@@ -1759,15 +1984,18 @@ matched = matched.filter(matchesDays);
 
     try {
 
-        const routes = restoreRoutes();
+        restoreRoutes();
 
-        updateStatus(routes.length);
+        updateStatus();
 
     } catch (error) {
 
-        status.textContent =
+        updateStatus();
+
+        databaseMessage.textContent =
             `讀取失敗：${error.message}`;
     }
 
     refresh();
 }
+
