@@ -151,9 +151,311 @@ function hasPublicRights(item) {
     );
 }
 
+/* STEP 06-3-D-4-2
+   公開資料欄位白名單 */
+
+const PUBLIC_FIELD_KEYS = [
+
+    'name',
+    'peaks',
+    'trailhead',
+    'endpoint',
+    'distance',
+    'elevation',
+    'descent',
+    'days',
+    'daysMin',
+    'daysMax',
+    'minHours',
+    'maxHours',
+    'referenceTimeBasis',
+    'type',
+    'note'
+];
+
+const PUBLIC_RIGHTS_KEYS = [
+
+    'status',
+    'sourceUrl',
+    'basisUrl',
+    'attribution',
+    'checkedOn'
+];
+
+function assertAllowedKeys(
+    object,
+    allowed,
+    label
+) {
+
+    if (
+
+        !object ||
+
+        typeof object !== 'object' ||
+
+        Array.isArray(object)
+
+    ) {
+
+        throw new Error(
+            `${label}：資料格式異常`
+        );
+    }
+
+    for (const key of Object.keys(object)) {
+
+        if (!allowed.includes(key)) {
+
+            throw new Error(
+                `${label}：不允許的公開欄位 ${key}`
+            );
+        }
+    }
+}
+
+function validatePublicSchema(route) {
+
+    const label = route.name;
+
+    assertAllowedKeys(
+
+        route,
+
+        [
+
+            ...PUBLIC_FIELD_KEYS,
+
+            'id',
+            'peakIds',
+            'peakElevations',
+            'source',
+            'dataRights',
+            'verified',
+            'verificationStatus',
+
+            /* 僅允許空值的相容欄位 */
+
+            'gpxDate',
+            'gpxEndDate',
+            'gpxUrl',
+            'referenceRecordedMinutes'
+        ],
+
+        label
+    );
+
+    assertAllowedKeys(
+
+        route.source,
+
+        [
+
+            'kind',
+            'url',
+            'checkedThrough'
+        ],
+
+        `${label}／來源`
+    );
+
+    assertAllowedKeys(
+
+        route.dataRights,
+
+        [
+
+            'scope',
+            'fields',
+            'peakElevations'
+        ],
+
+        `${label}／授權`
+    );
+
+    assertAllowedKeys(
+
+        route.dataRights.fields,
+
+        PUBLIC_FIELD_KEYS,
+
+        `${label}／欄位授權`
+    );
+
+    for (
+        const [key, item] of
+        Object.entries(route.dataRights.fields)
+    ) {
+
+        assertAllowedKeys(
+
+            item,
+
+            PUBLIC_RIGHTS_KEYS,
+
+            `${label}／${key}`
+        );
+
+        if (!hasPublicRights(item)) {
+
+            throw new Error(
+                `${label}：${key} 授權資料異常`
+            );
+        }
+    }
+
+    /* 文字欄位格式 */
+
+    for (const key of [
+
+        'trailhead',
+        'endpoint',
+        'type',
+        'note',
+        'referenceTimeBasis'
+
+    ]) {
+
+        if (
+
+            route[key] != null &&
+
+            typeof route[key] !== 'string'
+
+        ) {
+
+            throw new Error(
+                `${label}：${key} 格式異常`
+            );
+        }
+    }
+
+    if (
+
+        route.days != null &&
+
+        (
+            !Number.isInteger(route.days) ||
+            route.days < 1
+        )
+
+    ) {
+
+        throw new Error(
+            `${label}：行程天數異常`
+        );
+    }
+
+    if (
+
+        route.peakIds != null &&
+
+        (
+            !Array.isArray(route.peakIds) ||
+
+            route.peakIds.some(
+                id => typeof id !== 'string'
+            )
+        )
+
+    ) {
+
+        throw new Error(
+            `${label}：百岳識別碼異常`
+        );
+    }
+
+    const elevations =
+        route.peakElevations ?? [];
+
+    const elevationRights =
+        route.dataRights.peakElevations ?? [];
+
+    if (
+
+        !Array.isArray(elevations) ||
+
+        !Array.isArray(elevationRights)
+
+    ) {
+
+        throw new Error(
+            `${label}：百岳海拔格式異常`
+        );
+    }
+
+    for (const item of elevations) {
+
+        assertAllowedKeys(
+
+            item,
+
+            [
+
+                'peakId',
+                'name',
+                'elevationM'
+            ],
+
+            `${label}／百岳海拔`
+        );
+
+        if (
+
+            typeof item.peakId !== 'string' ||
+
+            typeof item.name !== 'string' ||
+
+            !route.peaks.includes(item.name)
+
+        ) {
+
+            throw new Error(
+                `${label}：百岳海拔識別異常`
+            );
+        }
+    }
+
+    for (const item of elevationRights) {
+
+        assertAllowedKeys(
+
+            item,
+
+            [
+
+                ...PUBLIC_RIGHTS_KEYS,
+
+                'peakId',
+                'officialName'
+            ],
+
+            `${label}／海拔授權`
+        );
+
+        if (
+
+            typeof item.peakId !== 'string' ||
+
+            typeof item.officialName !== 'string' ||
+
+            !hasPublicRights(item)
+
+        ) {
+
+            throw new Error(
+                `${label}：海拔授權資料異常`
+            );
+        }
+    }
+}
+
+
 /* 公開資料安全檢查 */
 
 function validatePublicRoute(route) {
+
+    validatePublicSchema(route);
 
     if (!route.id.startsWith('PUB-')) {
 
@@ -196,8 +498,7 @@ function validatePublicRoute(route) {
         'gpxDate',
         'gpxEndDate',
         'gpxUrl',
-        'referenceRecordedMinutes',
-        'referenceTimeBasis',
+               'referenceRecordedMinutes',
         'gpx',
         'gpxFile',
         'track',
@@ -215,6 +516,29 @@ function validatePublicRoute(route) {
             );
         }
     }
+
+    /* 官方參考時間基準 */
+
+    if (route.referenceTimeBasis != null) {
+
+        if (
+
+            route.referenceTimeBasis !==
+                '官方規劃參考時數（非山友實測／移動時間）' ||
+
+            (
+                route.minHours == null &&
+                route.maxHours == null
+            )
+
+        ) {
+
+            throw new Error(
+                `${route.name}：公開參考時間基準異常`
+            );
+        }
+    }
+
 
     const fields = route.dataRights?.fields;
 
@@ -239,8 +563,9 @@ function validatePublicRoute(route) {
         'days',
         'daysMin',
         'daysMax',
-        'minHours',
+                'minHours',
         'maxHours',
+        'referenceTimeBasis',
         'type',
         'note'
 
