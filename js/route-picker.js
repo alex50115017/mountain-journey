@@ -10,7 +10,7 @@ import {
 } from './peaks.js';
 
 import {
-    restoreRoutes,
+    initializeRoutes,
     importRouteFile,
     getRoutes,
     getRoutesForPeaks,
@@ -159,6 +159,83 @@ export function renderRoutePicker(
     );
 
     databaseMessage.style.color = '#946200';
+
+    /* 公開資料載入異常提示 */
+
+    const loadNotice = el(
+        'p', '', databasePanel
+    );
+
+    loadNotice.style.color = '#946200';
+
+    const retryButton = btn(
+
+        '重新載入公開資料庫',
+
+        databasePanel,
+
+        async () => {
+
+            databaseMessage.textContent = '';
+
+            retryButton.disabled = true;
+
+            publicButton.disabled = true;
+
+            privateButton.disabled = true;
+
+            file.disabled = true;
+
+            loadNotice.textContent =
+                '正在重新載入公開資料庫…';
+
+            try {
+
+                const info =
+                    await initializeRoutes({
+                        retry: true
+                    });
+
+                expandedRoute = null;
+
+                routeLimit = 10;
+
+                peakLimit = 10;
+
+                if (info.publicLoadError) {
+
+                    databaseMessage.textContent =
+                        '公開資料重新載入失敗。';
+
+                } else {
+
+                    databaseMessage.textContent =
+                        `公開資料庫載入成功：${info.public.count} 筆。`;
+                }
+
+            } catch (error) {
+
+                databaseMessage.textContent =
+                    `載入失敗：${error.message}`;
+
+            } finally {
+
+                retryButton.disabled = false;
+
+                publicButton.disabled = false;
+
+                privateButton.disabled = false;
+
+                file.disabled = false;
+
+                updateStatus();
+
+                refresh();
+            }
+        }
+    );
+
+    retryButton.hidden = true;
 
     const database = el(
         'details', null, databasePanel
@@ -619,6 +696,7 @@ export function renderRoutePicker(
             daysMax: '最多天數',
             minHours: '最短參考時間',
             maxHours: '最長參考時間',
+            referenceTimeBasis: '時間計算基準',
             type: '路線類型',
             note: '補充說明',
             gpxDate: 'GPX 紀錄日期',
@@ -1174,6 +1252,15 @@ export function renderRoutePicker(
                     '小時'
                 )
             );
+
+            if (route.referenceTimeBasis) {
+
+                show(
+                    '時間計算基準',
+                    route.referenceTimeBasis
+                );
+            }
+
 
             el(
                 'p',
@@ -1903,6 +1990,61 @@ matched = matched.filter(matchesDays);
                 : '本機私人研究資料，' +
                   '不會透過此匯入功能上傳伺服器。';
 
+        /* 公開及私人資料載入狀態 */
+
+        const messages = [];
+
+        if (info.initializing) {
+
+            messages.push(
+                '路線資料庫載入中…'
+            );
+
+        } else if (info.publicLoadError) {
+
+            messages.push(
+                '公開資料載入異常：' +
+                info.publicLoadError
+            );
+
+            if (info.public.loaded) {
+
+                messages.push(
+                    '目前保留上次成功載入的公開資料。'
+                );
+
+            } else {
+
+                messages.push(
+                    '可暫時使用私人資料或手動新增。'
+                );
+            }
+        }
+
+        if (info.privateLoadError) {
+
+            messages.push(
+                '私人資料讀取異常：' +
+                info.privateLoadError +
+                '。原始儲存資料未被刪除。'
+            );
+        }
+
+        loadNotice.textContent =
+            messages.join(' ');
+
+        loadNotice.hidden =
+            messages.length === 0;
+
+        retryButton.hidden =
+
+            info.initializing ||
+
+            (
+                info.public.loaded &&
+                !info.publicLoadError
+            );
+
         database.hidden = isPublic;
 
         summary.textContent =
@@ -1980,22 +2122,57 @@ matched = matched.filter(matchesDays);
         }
     );
 
-    /* 還原既有資料 */
 
-    try {
+    /* STEP 06-3-D-4-4
+       使用全站共用初始化結果 */
 
-        restoreRoutes();
+    updateStatus();
+
+    refresh();
+
+    const initialization = initializeRoutes();
+
+    if (getRouteDatabaseStatus().initializing) {
+
+        publicButton.disabled = true;
+
+        privateButton.disabled = true;
+
+        file.disabled = true;
+
+        updateStatus();
+    }
+
+    initialization.then(() => {
+
+        if (!databasePanel.isConnected) return;
+
+        publicButton.disabled = false;
+
+        privateButton.disabled = false;
+
+        file.disabled = false;
 
         updateStatus();
 
-    } catch (error) {
+        refresh();
 
-        updateStatus();
+    }).catch(error => {
+
+        if (!databasePanel.isConnected) return;
+
+        publicButton.disabled = false;
+
+        privateButton.disabled = false;
+
+        file.disabled = false;
 
         databaseMessage.textContent =
             `讀取失敗：${error.message}`;
-    }
 
-    refresh();
+        updateStatus();
+
+        refresh();
+    });
 }
 
