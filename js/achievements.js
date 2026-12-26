@@ -10,6 +10,12 @@ import {
     validatePeaks
 } from './peaks.js';
 
+import {
+    initializePeakFacts,
+    getPeakFactsStatus,
+    getPeakFactById
+} from './peak-facts.js';
+
 const STORAGE_KEY = 'mj_journeys_v1';
 
 const norm = v => String(v ?? '')
@@ -199,6 +205,47 @@ export function renderAchievements(
     /* 統計區 */
 
     el('h2', '百岳成就', target);
+
+    /* 公開百岳資料來源狀態 */
+
+    const factsPanel = el(
+        'div',
+        null,
+        target
+    );
+
+    factsPanel.className = 'content-card';
+
+    el(
+        'strong',
+        '百岳海拔資料來源',
+        factsPanel
+    );
+
+    const factsNotice = el(
+        'p',
+        '正在載入公開海拔資料...',
+        factsPanel
+    );
+
+    factsNotice.setAttribute(
+        'aria-live',
+        'polite'
+    );
+
+    const factsRetry = btn(
+        '重新載入海拔來源',
+        factsPanel,
+        () => loadPeakFacts(true)
+    );
+
+    factsRetry.hidden = true;
+
+    el(
+        'small',
+        '公開授權查核範圍僅限山名及海拔事實資料，不包含座標、排名及其他原始名冊欄位。',
+        factsPanel
+    );
 
     const statsGrid = el('div', null, target);
 
@@ -430,6 +477,223 @@ export function renderAchievements(
         }
     }
 
+    /* 更新公開海拔資料載入狀態 */
+
+    function updateFactsNotice() {
+
+        const state = getPeakFactsStatus();
+
+        factsRetry.disabled = state.loading;
+
+        factsRetry.hidden =
+            state.loading || !state.error;
+
+        if (state.loading) {
+
+            factsNotice.textContent =
+                '正在載入公開海拔資料...';
+
+        } else if (state.error) {
+
+            factsNotice.textContent = state.loaded
+
+                ? '重新載入失敗，目前保留上次成功載入的公開來源資料。'
+
+                : '公開海拔來源暫時無法載入，既有百岳及成就功能仍可正常使用。';
+
+        } else if (state.loaded) {
+
+            factsNotice.textContent =
+                `已載入 ${state.count} 座百岳公開海拔來源，請展開各百岳卡片查看。`;
+
+        } else {
+
+            factsNotice.textContent =
+                '尚未載入公開海拔來源。';
+
+        }
+
+    }
+
+    /* 載入公開海拔來源 */
+
+    async function loadPeakFacts(retry = false) {
+
+        const request = initializePeakFacts({
+            retry
+        });
+
+        updateFactsNotice();
+
+        try {
+
+            await request;
+
+        } catch (error) {
+
+            console.warn(
+                '百岳公開來源載入異常：',
+                error
+            );
+
+        } finally {
+
+            if (factsPanel.isConnected) {
+
+                updateFactsNotice();
+
+                renderList();
+
+            }
+
+        }
+
+    }
+
+    /* 建立安全的來源連結 */
+
+    function appendFactLink(parent, label, rawUrl) {
+
+        try {
+
+            const url = new URL(rawUrl);
+
+            if (
+                !['http:', 'https:'].includes(
+                    url.protocol
+                )
+            ) {
+                return;
+            }
+
+            const row = el(
+                'p',
+                null,
+                parent
+            );
+
+            const link = el(
+                'a',
+                label,
+                row
+            );
+
+            link.href = url.href;
+
+            link.target = '_blank';
+
+            link.rel = 'noopener noreferrer';
+
+        } catch {
+
+            el(
+                'p',
+                `${label}：網址無法使用`,
+                parent
+            );
+
+        }
+
+    }
+
+    /* 顯示單座百岳公開來源資訊 */
+
+    function renderPeakFact(card, peak) {
+
+        const details = el(
+            'details',
+            null,
+            card
+        );
+
+        details.className = 'peak-fact-details';
+
+        details.style.margin = '8px 0';
+
+        const summary = el(
+            'summary',
+            '海拔資料來源及授權資訊',
+            details
+        );
+
+        summary.style.cursor = 'pointer';
+
+        const fact = getPeakFactById(
+            peak.id
+        );
+
+        if (!fact) {
+
+            const state = getPeakFactsStatus();
+
+            el(
+                'p',
+
+                state.loading
+
+                    ? '正在載入公開海拔來源...'
+
+                    : '暫無可顯示的公開海拔來源。',
+
+                details
+            );
+
+            return;
+
+        }
+
+        el(
+            'p',
+            `官方山名：${fact.officialName}`,
+            details
+        );
+
+        el(
+            'p',
+            `官方海拔：${fact.elevationM} m`,
+            details
+        );
+
+        el(
+            'p',
+            '公開再利用狀態：需標註來源',
+            details
+        );
+
+        const credit = el(
+            'p',
+            `來源標註：${fact.credit}`,
+            details
+        );
+
+        credit.style.overflowWrap = 'anywhere';
+
+        appendFactLink(
+            details,
+            '查看原始資料來源',
+            fact.sourceUrl
+        );
+
+        appendFactLink(
+            details,
+            '查看授權依據',
+            fact.licenseUrl
+        );
+
+        el(
+            'p',
+            `查核日期：${fact.checkedOn}`,
+            details
+        );
+
+        el(
+            'small',
+            '授權查核範圍僅限山名及海拔事實資料。',
+            details
+        );
+
+    }
+
     /* 更新百岳清單 */
 
     function renderList() {
@@ -562,6 +826,8 @@ export function renderAchievements(
                 card
             );
 
+            renderPeakFact(card, peak);
+
             const tag = el(
 
                 'span',
@@ -643,5 +909,9 @@ export function renderAchievements(
         renderList
     );
 
+   
     renderList();
+
+    loadPeakFacts();
 }
+
